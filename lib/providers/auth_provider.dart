@@ -122,18 +122,8 @@ class AuthNotifier extends Notifier<AuthState> {
         _userDocSubscription = null;
         _userDocSyncDenied = false;
         _userDocListenDenied = false;
-        if (previousUser != null) {
-          try {
-            await AuditService.log(
-              action: 'logout',
-              userId: previousUser.id,
-              userEmail: previousUser.email,
-              userName: previousUser.displayName,
-              userRole: previousUser.role,
-              details: 'User logged out',
-            );
-          } catch (_) {}
-        }
+        // Logout is audited in _logLogout() before signOut; once Firebase has
+        // signed out, the audit write is no longer authenticated.
         safetyTimeout?.cancel();
         state = const AuthState(user: null, initialized: true);
         debugPrint('AuthNotifier: set state to initialized=true, user=null');
@@ -403,8 +393,25 @@ class AuthNotifier extends Notifier<AuthState> {
 
   // Sign out
   Future<void> signOut() async {
+    await _logLogout();
     await _authService.signOut();
     state = const AuthState(user: null, initialized: true);
+  }
+
+  /// Writes the logout audit entry while the user is still authenticated.
+  Future<void> _logLogout() async {
+    final user = state.user;
+    if (user == null) return;
+    try {
+      await AuditService.log(
+        action: 'logout',
+        userId: user.id,
+        userEmail: user.email,
+        userName: user.displayName,
+        userRole: user.role,
+        details: 'User logged out',
+      ).timeout(const Duration(seconds: 5));
+    } catch (_) {}
   }
 
   Future<void> refreshCurrentUser({bool forceTokenRefresh = true}) async {
@@ -586,6 +593,7 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   Future<void> logout() async {
+    await _logLogout();
     await _authService.signOut();
     state = const AuthState(initialized: true);
   }
