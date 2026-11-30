@@ -89,7 +89,6 @@ class _FinanceDashboardPageState extends ConsumerState<FinanceDashboardPage> {
                       final donationCount = periodRows
                           .where((r) => !_isCertificate(r))
                           .length;
-                      final pendingGcash = allRows.where(_isPendingGcash).length;
                       final unreconciled = allRows.where(_needsReview).length;
                       final certFees = allRows.where(_isCertificate).length;
 
@@ -109,7 +108,6 @@ class _FinanceDashboardPageState extends ConsumerState<FinanceDashboardPage> {
                           _buildStatsGrid(
                             periodTotal: periodTotal,
                             donationCount: donationCount,
-                            pendingGcash: pendingGcash,
                             unreconciled: unreconciled,
                             certFees: certFees,
                           ),
@@ -313,7 +311,6 @@ class _FinanceDashboardPageState extends ConsumerState<FinanceDashboardPage> {
   Widget _buildStatsGrid({
     required double periodTotal,
     required int donationCount,
-    required int pendingGcash,
     required int unreconciled,
     required int certFees,
   }) {
@@ -340,14 +337,6 @@ class _FinanceDashboardPageState extends ConsumerState<FinanceDashboardPage> {
             tint: FinanceDashboardDesign.indigo,
             softTint: FinanceDashboardDesign.indigoSoft,
             subtitle: 'Excl. certificate fees',
-          ),
-          FinanceStatCard(
-            label: 'Pending GCash',
-            value: '$pendingGcash',
-            icon: Icons.qr_code_scanner_rounded,
-            tint: FinanceDashboardDesign.amber,
-            softTint: FinanceDashboardDesign.amberSoft,
-            subtitle: pendingGcash > 0 ? 'Needs amount match' : 'All matched',
           ),
           FinanceStatCard(
             label: 'Needs review',
