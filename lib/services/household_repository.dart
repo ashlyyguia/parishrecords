@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/household.dart';
+import 'name_match.dart';
 
 /// Result of server-side sacrament record auto-linking.
 class SacramentAutoLinkResult {
@@ -75,88 +76,12 @@ class HouseholdRepository {
     ].where((p) => p.trim().isNotEmpty).join(' ').trim();
   }
 
-  String _normalizeName(String raw) {
-    final s = raw.toLowerCase().trim();
-    final cleaned = s.replaceAll(RegExp(r"[^a-z0-9\s]"), ' ');
-    return cleaned.replaceAll(RegExp(r'\s+'), ' ').trim();
-  }
-
-  List<String> _nameVariants(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return const [];
-    final variants = <String>{trimmed};
-    if (trimmed.contains(',')) {
-      final parts = trimmed
-          .split(',')
-          .map((p) => p.trim())
-          .where((p) => p.isNotEmpty)
-          .toList();
-      if (parts.length == 2) {
-        variants.add('${parts[1]} ${parts[0]}');
-        variants.add('${parts[0]} ${parts[1]}');
-      }
-    }
-    return variants.toList();
-  }
-
   bool _sameYmd(DateTime a, DateTime b) {
     return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 
-  int _nameMatchScore(String memberName, String recordName) {
-    var best = 0;
-    for (final m in _nameVariants(memberName)) {
-      for (final r in _nameVariants(recordName)) {
-        best = best < _nameMatchScoreSingle(m, r) ? _nameMatchScoreSingle(m, r) : best;
-      }
-    }
-    return best;
-  }
-
-  int _nameMatchScoreSingle(String memberName, String recordName) {
-    final a = _normalizeName(memberName);
-    final b = _normalizeName(recordName);
-    if (a.isEmpty || b.isEmpty) return 0;
-    if (a == b) return 100;
-    if (a.contains(b) || b.contains(a)) return 88;
-
-    final aTokens = a.split(' ').where((t) => t.isNotEmpty).toList();
-    final bTokens = b.split(' ').where((t) => t.isNotEmpty).toList();
-    if (aTokens.isEmpty || bTokens.isEmpty) return 0;
-
-    final aSorted = List<String>.from(aTokens)..sort();
-    final bSorted = List<String>.from(bTokens)..sort();
-    if (aSorted.join(' ') == bSorted.join(' ')) return 92;
-
-    final aSet = aTokens.toSet();
-    final bSet = bTokens.toSet();
-    final common = aSet.intersection(bSet).length;
-    if (common == 0) return 0;
-
-    final union = aSet.union(bSet).length;
-    final jaccard = union == 0 ? 0.0 : common / union;
-    if (jaccard >= 0.66) return 85;
-    if (jaccard >= 0.5) return 78;
-
-    final minLen = aSet.length < bSet.length ? aSet.length : bSet.length;
-    final overlap = common / minLen;
-    if (overlap >= 0.75) return 80;
-    if (overlap >= 0.5) return 72;
-
-    if (aTokens.length >= 2 && bTokens.length >= 2) {
-      final aFirst = aTokens.first;
-      final aLast = aTokens.last;
-      final bFirst = bTokens.first;
-      final bLast = bTokens.last;
-      if ((aFirst == bFirst && aLast == bLast) ||
-          (aFirst == bLast && aLast == bFirst)) {
-        return 82;
-      }
-    }
-
-    if (overlap >= 0.34) return 58;
-    return 0;
-  }
+  int _nameMatchScore(String memberName, String recordName) =>
+      nameMatchScore(memberName, recordName);
 
   void _collectNamesFromMap(Map<String, dynamic> map, List<String> out) {
     final full = map['fullName']?.toString().trim();
@@ -272,6 +197,9 @@ class HouseholdRepository {
     ) {
       _Match? best = currentBest;
       for (final c in candidates) {
+        // Linking without a person choosing needs more than one shared word:
+        // a lone first name ("john") matched strangers' records.
+        if (!isConfidentAutoLinkMatch(memberName, c.fullName)) continue;
         final baseScore = _nameMatchScore(memberName, c.fullName);
         if (baseScore == 0) continue;
 
