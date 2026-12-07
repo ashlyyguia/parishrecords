@@ -100,3 +100,6 @@ assets/fonts/_unused/
 
 # Seed scripts: real role-account emails stay local (see accounts.example.json)
 scripts/seed/accounts.json
+
+# Firebase Admin key under its generic name
+**/serviceAccountKey.json

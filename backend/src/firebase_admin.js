@@ -20,12 +20,30 @@ function loadServiceAccountFromEnv() {
     return JSON.parse(serviceAccountJson);
   }
 
+  // Explicit path, e.g. GOOGLE_APPLICATION_CREDENTIALS=E:/keys/holyparish.json
+  const explicitPath =
+    process.env.FIREBASE_SERVICE_ACCOUNT_PATH ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS;
+
+  // A key downloaded from Firebase console > Project settings > Service
+  // accounts is named "<project>-firebase-adminsdk-<id>.json" (gitignored).
+  // Pick one up from the project root or backend/ so local dev only needs
+  // the file dropped in place.
+  const findAdminSdkKeys = (dir) => {
+    try {
+      return fs
+        .readdirSync(dir)
+        .filter((f) => /firebase-adminsdk.*\.json$/i.test(f))
+        .map((f) => path.join(dir, f));
+    } catch (_) {
+      return [];
+    }
+  };
+
   const serviceAccountPaths = [
-    // Project root (where the service account file actually is)
-    path.join(process.cwd(), '..', 'holyparish-af472-firebase-adminsdk-fbsvc-5a570c992d.json'),
-    path.join(process.cwd(), 'holyparish-af472-firebase-adminsdk-fbsvc-5a570c992d.json'),
-    // Common fallback paths
-    path.join(__dirname, '..', '..', 'holyparish-af472-firebase-adminsdk-fbsvc-5a570c992d.json'),
+    ...(explicitPath ? [path.resolve(explicitPath)] : []),
+    ...findAdminSdkKeys(path.join(__dirname, '..', '..')),
+    ...findAdminSdkKeys(path.join(__dirname, '..')),
     path.join(__dirname, '../serviceAccountKey.json'),
     path.join(process.cwd(), 'serviceAccountKey.json'),
   ];
@@ -62,7 +80,13 @@ function init() {
     });
   } else {
     // Try to initialize without service account (uses Application Default Credentials)
-    console.log('Firebase Admin initializing with Application Default Credentials...');
+    console.warn(
+      'Firebase Admin: no service account found. Admin actions (creating ' +
+        'users, changing roles) will fail outside Google Cloud. Set ' +
+        'FIREBASE_SERVICE_ACCOUNT_JSON in backend/.env, or put the key from ' +
+        'Firebase console > Project settings > Service accounts > Generate ' +
+        'new private key in the project root.',
+    );
     admin.initializeApp({
       projectId: projectId || 'holyparish',
     });
