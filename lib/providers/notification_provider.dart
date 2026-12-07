@@ -1,4 +1,5 @@
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/notification.dart';
@@ -32,29 +33,29 @@ final unreadNotificationsCountProvider = FutureProvider<int>((ref) async {
   return list.where((n) => !n.read && !n.archived).length;
 });
 
-/// Unread count via repository so audience / role filtering stays consistent.
-Future<int> _fetchUnreadCount(String? roleHint) async {
-  if (FirebaseAuth.instance.currentUser?.uid == null) return 0;
-  try {
-    final repo = NotificationsRepository();
-    final list = await repo.list(limit: 50, roleHint: roleHint);
-    return list.where((n) => !n.read && !n.archived).length;
-  } catch (_) {
-    return 0;
-  }
-}
-
-/// Stream that polls unread notification count every 5 seconds.
-/// Uses a lightweight Firestore query instead of the full listStrict.
-final unreadNotificationsCountStreamProvider = StreamProvider<int>((ref) async* {
-  final auth = ref.watch(authProvider);
-  final roleHint = auth.user?.role;
-
-  // Emit initial value immediately
-  yield await _fetchUnreadCount(roleHint);
-
-  // Poll every 5 seconds
-  yield* Stream.periodic(const Duration(seconds: 5))
-      .asyncMap((_) => _fetchUnreadCount(roleHint))
-      .distinct();
+/// Refreshes [notificationsProvider] every 10 seconds while something that
+/// shows the bell badge is on screen. Because the shells (always visible)
+/// watch the badge, the inbox list is already loaded and kept fresh by the
+/// time the user opens the notifications page, so it renders immediately.
+final _notificationsAutoRefreshProvider = Provider.autoDispose<void>((ref) {
+  final timer = Timer.periodic(
+    const Duration(seconds: 10),
+    (_) => ref.invalidate(notificationsProvider),
+  );
+  ref.onDispose(timer.cancel);
 });
+
+/// Unread count for the bell badge, derived from the same list the
+/// notifications page shows. It used to run its own separate fetch every
+/// 5 seconds, which doubled the Firestore reads and meant opening the page
+/// always started a fresh, slow load.
+///
+/// While a refresh is in flight the previous count is kept, so the badge
+/// doesn't flicker.
+final unreadNotificationsCountStreamProvider =
+    Provider.autoDispose<AsyncValue<int>>((ref) {
+      ref.watch(_notificationsAutoRefreshProvider);
+      return ref
+          .watch(notificationsProvider)
+          .whenData((list) => list.where((n) => !n.read && !n.archived).length);
+    });
