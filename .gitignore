@@ -90,3 +90,13 @@ graphify-out/
 vault/.obsidian/workspace*.json
 vault/.obsidian/cache
 vault/.trash/
+
+# Local scratch output (not project source)
+.manuscript_work/
+.playwright-mcp/
+scripts/seed/verify/
+ocr_service/dist/
+assets/fonts/_unused/
+
+# Seed scripts: real role-account emails stay local (see accounts.example.json)
+scripts/seed/accounts.json
