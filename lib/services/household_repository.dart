@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/household.dart';
 import 'name_match.dart';
+import 'notifications_repository.dart';
 
 /// Result of server-side sacrament record auto-linking.
 class SacramentAutoLinkResult {
@@ -395,6 +396,86 @@ class HouseholdRepository {
         .collection('household_members')
         .doc(memberId)
         .update(updates);
+
+    // Tell the parishioner about records that were not linked before.
+    final newlyLinked = <String>[
+      if (updates['baptismRecordId'] != null &&
+          updates['baptismRecordId'] != member.baptismRecordId)
+        'Baptism',
+      if (updates['confirmationRecordId'] != null &&
+          updates['confirmationRecordId'] != member.confirmationRecordId)
+        'Confirmation',
+      if (updates['marriageRecordId'] != null &&
+          updates['marriageRecordId'] != member.marriageRecordId)
+        'Marriage',
+      if (updates['deathRecordId'] != null &&
+          updates['deathRecordId'] != member.deathRecordId)
+        'Funeral',
+    ];
+    if (newlyLinked.isNotEmpty) {
+      await _notifyRecordsLinked(memberName, newlyLinked);
+    }
+  }
+
+  /// Inbox notification for the signed-in parishioner that parish records
+  /// were linked to a household member. Best-effort.
+  Future<void> _notifyRecordsLinked(
+    String memberName,
+    List<String> sacraments,
+  ) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    final what = sacraments.length == 1
+        ? '${sacraments.first} record'
+        : '${sacraments.sublist(0, sacraments.length - 1).join(', ')} and '
+              '${sacraments.last} records';
+    try {
+      await NotificationsRepository().createSystemNotification(
+        title: 'Parish record linked',
+        body:
+            'We found $what for $memberName in the parish register and linked '
+            'them. You can view them in My Sacraments.',
+        userId: uid,
+        // Rules only allow self-addressed notifications of type "system";
+        // the route sends a tap to the sacraments page.
+        type: 'system',
+        route: '/user/sacraments',
+      );
+    } catch (_) {}
+  }
+
+  // Members already re-checked this app session, so opening the page again
+  // doesn't repeat the register lookups.
+  static final Set<String> _relinkAttempted = {};
+
+  /// Tries automatic linking again for the user's household members that
+  /// still have no records, once per member per app session. Records the
+  /// office adds after a member was saved get linked (and notified) this way
+  /// without the parishioner doing anything. Returns how many were checked.
+  Future<int> relinkUnlinkedMembersOnce() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return 0;
+    try {
+      final userSnap = await _firestore.collection('users').doc(uid).get();
+      final householdId =
+          userSnap.data()?['linkedHouseholdId']?.toString() ?? '';
+      if (householdId.isEmpty) return 0;
+      final members = await listHouseholdMembers(householdId);
+      final pending = members
+          .where((m) => !memberHasLinks(m) && _relinkAttempted.add(m.id))
+          .toList();
+      await Future.wait(
+        pending.map(
+          (m) => _autoLinkSacramentRecordsForMember(
+            memberId: m.id,
+            member: m,
+          ).catchError((_) {}),
+        ),
+      );
+      return pending.length;
+    } catch (_) {
+      return 0;
+    }
   }
 
   static const Map<String, String> _linkFieldByType = {

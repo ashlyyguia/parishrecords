@@ -143,6 +143,45 @@ router.delete('/members/:memberId', async (req, res) => {
   }
 });
 
+// Sacrament link fields on household_members and how they read in a message.
+const LINK_LABELS = {
+  baptismRecordId: 'Baptism',
+  confirmationRecordId: 'Confirmation',
+  marriageRecordId: 'Marriage',
+  deathRecordId: 'Funeral',
+};
+
+/**
+ * Tells the parishioner who owns a household member that the office linked
+ * parish records to them. Best-effort: a failed notification never fails
+ * the link itself.
+ */
+async function notifyRecordsLinked(admin, before, updates) {
+  try {
+    const ownerUid = (before.userId || before.created_by || '').toString();
+    if (!ownerUid) return;
+    const linked = Object.keys(LINK_LABELS)
+      .filter((f) => updates[f] && updates[f] !== before[f])
+      .map((f) => LINK_LABELS[f]);
+    if (!linked.length) return;
+    const memberName = (before.fullName || before.firstName || 'a household member').toString();
+    const what = linked.length === 1
+      ? `${linked[0]} record`
+      : `${linked.slice(0, -1).join(', ')} and ${linked[linked.length - 1]} records`;
+    await admin.firestore().collection('notifications').add({
+      title: 'Parish record linked',
+      body: `The parish office linked ${what} for ${memberName}. You can view them in My Sacraments.`,
+      user_id: ownerUid,
+      type: 'system',
+      route: '/user/sacraments',
+      created_at: admin.firestore.FieldValue.serverTimestamp(),
+      created_by_uid: 'system',
+    });
+  } catch (e) {
+    console.error('Record-linked notification failed:', e.message || e);
+  }
+}
+
 // Link sacrament record(s) to member by memberId
 router.post('/members/:memberId/sacraments', async (req, res) => {
   try {
@@ -170,6 +209,7 @@ router.post('/members/:memberId/sacraments', async (req, res) => {
     if (deathRecordId !== undefined) updates.deathRecordId = deathRecordId;
 
     await ref.update(updates);
+    await notifyRecordsLinked(admin, doc.data() || {}, updates);
 
     return res.json({
       success: true,
@@ -658,7 +698,13 @@ router.post('/:householdId/members/:memberId/sacraments', async (req, res) => {
     if (marriageRecordId !== undefined) updates.marriageRecordId = marriageRecordId;
     if (deathRecordId !== undefined) updates.deathRecordId = deathRecordId;
     
-    await admin.firestore().collection('household_members').doc(memberId).update(updates);
+    const memberRef = admin.firestore().collection('household_members').doc(memberId);
+    const before = await memberRef.get();
+    if (!before.exists) {
+      return res.status(404).json({ error: 'Member not found' });
+    }
+    await memberRef.update(updates);
+    await notifyRecordsLinked(admin, before.data() || {}, updates);
     
     res.json({
       success: true,

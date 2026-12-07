@@ -5,7 +5,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/app_colors.dart';
@@ -572,34 +571,10 @@ class _UserProfileHouseholdScreenState
           }
         }
 
-        // Send system notification to the user. Not awaited: the member is
-        // already saved, so don't make the parishioner wait on this too.
-        try {
-          final uid = FirebaseAuth.instance.currentUser?.uid;
-          if (uid != null) {
-            final notifications = ref.read(notificationsRepositoryProvider);
-            unawaited(
-              notifications
-                  .createSystemNotification(
-                    title: 'Household Member Added',
-                    body:
-                        '${saved.firstName} ${saved.lastName} has been successfully added to your household.',
-                    userId: uid,
-                    type: 'household',
-                    route: '/user/profile',
-                  )
-                  .then((_) {
-                    // Update the bell once the notification exists.
-                    if (mounted) ref.invalidate(notificationsProvider);
-                  })
-                  .catchError((Object e) {
-                    debugPrint('Failed to create notification: $e');
-                  }),
-            );
-          }
-        } catch (e) {
-          debugPrint('Failed to create notification: $e');
-        }
+        // No "member added" notification: the snackbar already confirms it.
+        // Auto-linking may have posted a "Parish record linked" one, so
+        // refresh the bell.
+        ref.invalidate(notificationsProvider);
       } else if (initial != null) {
         await repo.updateMember(saved);
         await repo.autoLinkIfUnlinked(saved.id);

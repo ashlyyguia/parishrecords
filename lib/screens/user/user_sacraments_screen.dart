@@ -2,9 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../providers/household_provider.dart';
 import '../../providers/user_providers.dart';
 import '../../widgets/app_empty_state.dart';
 import '../../widgets/user_certificate_request_launcher.dart';
+
+/// Runs once per screen visit; the repository itself skips members already
+/// re-checked this app session.
+final _relinkUnlinkedMembersProvider = FutureProvider.autoDispose<int>(
+  (ref) => ref.read(householdRepositoryProvider).relinkUnlinkedMembersOnce(),
+);
 
 class UserSacramentsScreen extends ConsumerWidget {
   const UserSacramentsScreen({super.key});
@@ -46,10 +53,12 @@ class UserSacramentsScreen extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               _detailRow(ctx, 'Name', title),
-              if (member.isNotEmpty) _detailRow(ctx, 'Household member', member),
+              if (member.isNotEmpty)
+                _detailRow(ctx, 'Household member', member),
               if (date.isNotEmpty) _detailRow(ctx, 'Sacrament date', date),
               if (parish.isNotEmpty) _detailRow(ctx, 'Parish / source', parish),
-              if (status.isNotEmpty) _detailRow(ctx, 'Certificate status', status),
+              if (status.isNotEmpty)
+                _detailRow(ctx, 'Certificate status', status),
               if (recordId.isNotEmpty) _detailRow(ctx, 'Record ID', recordId),
             ],
           ),
@@ -95,6 +104,9 @@ class UserSacramentsScreen extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
 
     final async = ref.watch(mySacramentsProvider);
+    // Quietly retry matching for members with no records yet; any link it
+    // finds shows up here through the live link listener.
+    ref.watch(_relinkUnlinkedMembersProvider);
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -275,14 +287,20 @@ class UserSacramentsScreen extends ConsumerWidget {
                       if (certUrl.isNotEmpty)
                         FilledButton.tonalIcon(
                           onPressed: () => _openUrl(context, certUrl),
-                          icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                          icon: const Icon(
+                            Icons.picture_as_pdf_outlined,
+                            size: 18,
+                          ),
                           label: const Text('Certificate'),
                         )
                       else
                         OutlinedButton.icon(
                           onPressed: () =>
                               UserCertificateRequestLauncher.open(context, ref),
-                          icon: const Icon(Icons.description_outlined, size: 18),
+                          icon: const Icon(
+                            Icons.description_outlined,
+                            size: 18,
+                          ),
                           label: const Text('Request certificate'),
                         ),
                     ],

@@ -59,12 +59,13 @@ class UserSacramentsRepository {
   }
 
   String? _certificateUrl(Map<String, dynamic> data) {
-    final ref = (data['certificate_url'] ??
-            data['certificateUrl'] ??
-            data['image_ref'] ??
-            data['imagePath'])
-        ?.toString()
-        .trim();
+    final ref =
+        (data['certificate_url'] ??
+                data['certificateUrl'] ??
+                data['image_ref'] ??
+                data['imagePath'])
+            ?.toString()
+            .trim();
     if (ref == null || ref.isEmpty) return null;
     if (ref.startsWith('http://') || ref.startsWith('https://')) {
       return ref;
@@ -88,10 +89,19 @@ class UserSacramentsRepository {
     }
 
     if (decoded != null) {
-      for (final key in ['child', 'confirmand', 'groom', 'bride', 'deceased', 'person']) {
+      for (final key in [
+        'child',
+        'confirmand',
+        'groom',
+        'bride',
+        'deceased',
+        'person',
+      ]) {
         final nested = decoded[key];
         if (nested is Map<String, dynamic>) {
-          final name = (nested['fullName'] ?? nested['name'] ?? '').toString().trim();
+          final name = (nested['fullName'] ?? nested['name'] ?? '')
+              .toString()
+              .trim();
           if (name.isNotEmpty) return name;
         }
       }
@@ -139,8 +149,7 @@ class UserSacramentsRepository {
     dynamic cachedDate,
   }) async {
     final record = await _fetchRecordDoc(type, id);
-    final resolvedType =
-        (record?['type'] ?? type).toString().toLowerCase();
+    final resolvedType = (record?['type'] ?? type).toString().toLowerCase();
     final label = _typeLabel(resolvedType);
 
     if (record == null) {
@@ -161,17 +170,17 @@ class UserSacramentsRepository {
       };
     }
 
-    final dt = _parseDate(record['created_at'] ?? record['createdAt']) ??
+    final dt =
+        _parseDate(record['created_at'] ?? record['createdAt']) ??
         _parseDate(cachedDate);
     final title = _titleFromRecordData(
       record,
       cachedTitle?.isNotEmpty == true ? cachedTitle! : memberName,
     );
     final certUrl = _certificateUrl(record) ?? '';
-    final status = (record['certificate_status'] ??
-            record['certificateStatus'] ??
-            '')
-        .toString();
+    final status =
+        (record['certificate_status'] ?? record['certificateStatus'] ?? '')
+            .toString();
 
     return {
       'id': id,
@@ -210,7 +219,9 @@ class UserSacramentsRepository {
   static String stubDisplayLabel(Map<String, dynamic> stub) {
     final title = (stub['cached_title'] ?? '').toString().trim();
     final member = (stub['member_name'] ?? '').toString().trim();
-    if (title.isNotEmpty && member.isNotEmpty && title.toLowerCase() != member.toLowerCase()) {
+    if (title.isNotEmpty &&
+        member.isNotEmpty &&
+        title.toLowerCase() != member.toLowerCase()) {
       return '$title — $member';
     }
     if (title.isNotEmpty) return title;
@@ -255,8 +266,9 @@ class UserSacramentsRepository {
           .doc(uid)
           .get()
           .timeout(_timeout);
-      final linkedHouseholdId =
-          userSnap.data()?['linkedHouseholdId']?.toString();
+      final linkedHouseholdId = userSnap
+          .data()?['linkedHouseholdId']
+          ?.toString();
 
       // Same household My Profile shows. Other households the user happens
       // to have created are NOT counted: they are invisible on My Profile, so
@@ -288,8 +300,8 @@ class UserSacramentsRepository {
 
         for (final memberDoc in membersSnap.docs) {
           final m = memberDoc.data();
-          final memberName =
-              (m['fullName'] ?? m['firstName'] ?? 'Member').toString();
+          final memberName = (m['fullName'] ?? m['firstName'] ?? 'Member')
+              .toString();
 
           final cached = m['linkedSacraments'];
           if (cached is List) {
@@ -314,11 +326,7 @@ class UserSacramentsRepository {
           for (final entry in fields.entries) {
             final recordId = m[entry.key]?.toString();
             if (recordId == null || recordId.isEmpty) continue;
-            addStub(
-              type: entry.value,
-              id: recordId,
-              memberName: memberName,
-            );
+            addStub(type: entry.value, id: recordId, memberName: memberName);
           }
         }
       }
@@ -329,6 +337,58 @@ class UserSacramentsRepository {
     }
 
     return stubs;
+  }
+
+  /// Emits a short signature of every sacrament link on the user's linked
+  /// household, and again whenever one changes (a member added, a record
+  /// linked by auto-matching, the office, or by hand). Providers watch it so
+  /// My Sacraments updates by itself instead of needing a manual refresh.
+  Stream<String> watchLinkSignature() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return Stream.value('');
+
+    StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? userSub;
+    StreamSubscription<String>? membersSub;
+    late final StreamController<String> controller;
+
+    String signature(QuerySnapshot<Map<String, dynamic>> snap) {
+      final parts = snap.docs.map((d) {
+        final m = d.data();
+        return '${d.id}:${m['baptismRecordId'] ?? ''}|'
+            '${m['confirmationRecordId'] ?? ''}|'
+            '${m['marriageRecordId'] ?? ''}|${m['deathRecordId'] ?? ''}';
+      }).toList()..sort();
+      return parts.join(',');
+    }
+
+    controller = StreamController<String>(
+      onListen: () {
+        // Follow the linked household; switch listeners if it changes.
+        userSub = _firestore.collection('users').doc(uid).snapshots().listen((
+          userSnap,
+        ) {
+          membersSub?.cancel();
+          final householdId =
+              userSnap.data()?['linkedHouseholdId']?.toString() ?? '';
+          if (householdId.isEmpty) {
+            controller.add('none');
+            return;
+          }
+          membersSub = _firestore
+              .collection('household_members')
+              .where('householdId', isEqualTo: householdId)
+              .where('isActive', isEqualTo: true)
+              .snapshots()
+              .map(signature)
+              .listen(controller.add, onError: controller.addError);
+        }, onError: controller.addError);
+      },
+      onCancel: () async {
+        await membersSub?.cancel();
+        await userSub?.cancel();
+      },
+    );
+    return controller.stream.distinct();
   }
 
   /// Sacraments linked to the user's household members, plus records they created.
