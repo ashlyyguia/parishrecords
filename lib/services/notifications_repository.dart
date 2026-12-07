@@ -74,12 +74,6 @@ class NotificationsRepository {
     return hint;
   }
 
-  /// Admin, staff, and finance can see broadcast notifications in the inbox.
-  Future<bool> _hasBroadInboxAccess({String? roleHint}) async {
-    final role = await _resolveUserRole(roleHint: roleHint);
-    return role == 'admin' || role == 'staff' || role == 'finance';
-  }
-
   Future<bool> _isAdmin({String? roleHint}) async {
     final role = await _resolveUserRole(roleHint: roleHint);
     return role == 'admin' || role == 'staff';
@@ -87,6 +81,9 @@ class NotificationsRepository {
 
   Future<String> _currentUserRole({String? roleHint}) =>
       _resolveUserRole(roleHint: roleHint);
+
+  bool _isAnnouncement(Map<String, dynamic> data) =>
+      (data['type'] ?? '').toString().trim().toLowerCase() == 'announcement';
 
   /// Whether [data] is visible to the signed-in user ([uid], [role]).
   bool _matchesInbox(
@@ -372,8 +369,12 @@ class NotificationsRepository {
     String? roleHint,
   }) async {
     final uid = _requireUid();
-    final broadInbox = await _hasBroadInboxAccess(roleHint: roleHint);
+    // Resolve the role once: for parishioners this costs a users/{uid} read
+    // plus an ID-token fetch, so doing it twice doubled the wait.
     final role = await _currentUserRole(roleHint: roleHint);
+    // Admin, staff, and finance can see role-wide broadcasts in the inbox.
+    final broadInbox =
+        role == 'admin' || role == 'staff' || role == 'finance';
 
     final snap = await _db
         .collection('notifications')
@@ -386,40 +387,51 @@ class NotificationsRepository {
               throw TimeoutException('Notifications list timed out'),
         );
 
-    final results = <LocalNotification>[];
-    for (final doc in snap.docs) {
-      final data = doc.data();
-      if (!_matchesInbox(
-        data,
-        uid: uid,
-        role: role,
-        broadInbox: broadInbox,
-      )) {
-        continue;
-      }
+    final visible = snap.docs
+        .where(
+          (doc) =>
+              _matchesInbox(
+                doc.data(),
+                uid: uid,
+                role: role,
+                broadInbox: broadInbox,
+              ) &&
+              // Parishioners read parish announcements on /user/announcements,
+              // so keep them out of the inbox (and the unread badge).
+              (broadInbox || !_isAnnouncement(doc.data())),
+        )
+        .toList();
 
-      bool read = false;
-      bool archived = false;
-      try {
-        final stateSnap = await doc.reference
-            .collection('user_state')
-            .doc(uid)
-            .get()
-            .timeout(
-              _timeout,
-              onTimeout: () =>
-                  throw TimeoutException('Notification state timed out'),
-            );
-        final s = stateSnap.data();
-        if (s != null) {
-          read = s['read'] == true;
-          archived = s['archived'] == true;
-        }
-      } catch (_) {}
-
-      results.add(_fromFirestore(doc.id, data, read: read, archived: archived));
-    }
-    return results;
+    // Fetch every per-user read/archived state in parallel. Awaiting them
+    // one by one made the inbox wait for N sequential round-trips.
+    return Future.wait(
+      visible.map((doc) async {
+        bool read = false;
+        bool archived = false;
+        try {
+          final stateSnap = await doc.reference
+              .collection('user_state')
+              .doc(uid)
+              .get()
+              .timeout(
+                _timeout,
+                onTimeout: () =>
+                    throw TimeoutException('Notification state timed out'),
+              );
+          final s = stateSnap.data();
+          if (s != null) {
+            read = s['read'] == true;
+            archived = s['archived'] == true;
+          }
+        } catch (_) {}
+        return _fromFirestore(
+          doc.id,
+          doc.data(),
+          read: read,
+          archived: archived,
+        );
+      }),
+    );
   }
 
   Future<List<LocalNotification>> listStrict({
