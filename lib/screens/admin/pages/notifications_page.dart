@@ -117,7 +117,11 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
     });
 
     try {
-      await _repo.create(title: title, body: body, userId: _isBroadcast ? null : _selectedUserId);
+      await _repo.create(
+        title: title,
+        body: body,
+        userId: _isBroadcast ? null : _selectedUserId,
+      );
 
       if (!mounted) return;
 
@@ -163,13 +167,20 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
     if (_usersList.isNotEmpty) return;
     setState(() => _loadingUsers = true);
     try {
-      final snap = await FirebaseFirestore.instance.collection('users').orderBy('email').limit(200).get();
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .orderBy('email')
+          .limit(200)
+          .get();
       _usersList = snap.docs.map((d) {
         final data = d.data();
         return {
           'id': d.id,
           'email': data['email']?.toString() ?? '',
-          'name': data['display_name']?.toString() ?? data['name']?.toString() ?? '',
+          'name':
+              data['display_name']?.toString() ??
+              data['name']?.toString() ??
+              '',
         };
       }).toList();
     } catch (_) {}
@@ -240,7 +251,8 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                             title: const Text('Broadcast'),
                             value: true,
                             groupValue: _isBroadcast,
-                            onChanged: (v) => setDialogState(() => _isBroadcast = v!),
+                            onChanged: (v) =>
+                                setDialogState(() => _isBroadcast = v!),
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
@@ -249,7 +261,8 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                             title: const Text('Specific User'),
                             value: false,
                             groupValue: _isBroadcast,
-                            onChanged: (v) => setDialogState(() => _isBroadcast = v!),
+                            onChanged: (v) =>
+                                setDialogState(() => _isBroadcast = v!),
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
@@ -274,7 +287,8 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                               child: Text('${u['name']} (${u['email']})'),
                             );
                           }).toList(),
-                          onChanged: (v) => setDialogState(() => _selectedUserId = v),
+                          onChanged: (v) =>
+                              setDialogState(() => _selectedUserId = v),
                         ),
                       const SizedBox(height: 16),
                     ],
@@ -339,44 +353,56 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final isNarrow = constraints.maxWidth < 720;
-                    return Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 12,
+                    final search = AppSearchBar(
+                      controller: _searchCtrl,
+                      hintText: 'Search notifications...',
+                      onChanged: (_) => setState(() {}),
+                    );
+                    final tabs = Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        SizedBox(
-                          width: isNarrow ? constraints.maxWidth : 340,
-                          child: AppSearchBar(
-                            controller: _searchCtrl,
-                            hintText: 'Search notifications...',
-                            onChanged: (_) => setState(() {}),
+                        _buildTab('Unread', 'unread', Icons.mark_email_unread),
+                        _buildTab('Read', 'read', Icons.drafts_outlined),
+                        _buildTab('Archived', 'archived', Icons.archive),
+                      ],
+                    );
+                    final newButton = FilledButton.icon(
+                      onPressed: _creating ? null : _showCreateDialog,
+                      icon: const Icon(Icons.add),
+                      label: const Text('New notification'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                      ),
+                    );
+                    // A Spacer can't live inside a Wrap (it needs a Row or
+                    // Column parent); in release builds that broke the
+                    // layout of the whole page, so nothing was displayed.
+                    if (isNarrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          search,
+                          const SizedBox(height: 12),
+                          tabs,
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: newButton,
                           ),
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _buildTab(
-                              'Unread',
-                              'unread',
-                              Icons.mark_email_unread,
-                            ),
-                            _buildTab('Read', 'read', Icons.drafts_outlined),
-                            _buildTab('Archived', 'archived', Icons.archive),
-                          ],
-                        ),
-                        const Spacer(),
-                        FilledButton.icon(
-                          onPressed: _creating ? null : _showCreateDialog,
-                          icon: const Icon(Icons.add),
-                          label: const Text('New notification'),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 12,
-                            ),
-                          ),
-                        ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        SizedBox(width: 340, child: search),
+                        const SizedBox(width: 12),
+                        Expanded(child: tabs),
+                        const SizedBox(width: 12),
+                        newButton,
                       ],
                     );
                   },
