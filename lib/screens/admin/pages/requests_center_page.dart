@@ -7,6 +7,7 @@ import '../../../widgets/request_record_check.dart';
 import '../../../widgets/reject_request_dialog.dart';
 import '../../../widgets/verify_request_dialog.dart';
 import '../../../services/audit_service.dart';
+import '../../../utils/when_label.dart';
 import '../admin_design_system.dart';
 
 class AdminRequestsCenterPage extends StatefulWidget {
@@ -524,10 +525,25 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
                 'Parish ID: $parishId',
                 style: TextStyle(fontSize: 11, color: colorScheme.outline),
               ),
-            if (requestedAt.isNotEmpty)
-              Text(
-                'Requested: ${_formatDateTime(requestedAt)}',
-                style: TextStyle(fontSize: 11, color: colorScheme.outline),
+            if (whenLabelIso(requestedAt).isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(
+                  children: [
+                    Icon(Icons.schedule, size: 13, color: colorScheme.primary),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        'Requested ${whenLabelIso(requestedAt)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             RequestDetailLines(request: request),
             RequestVerificationInfo(request: request),
@@ -595,31 +611,5 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
         ),
       ),
     );
-  }
-
-  String _formatDateTime(String isoString) {
-    try {
-      final dt = DateTime.parse(isoString);
-      final now = DateTime.now();
-      final diff = now.difference(dt);
-
-      if (diff.inDays > 365) {
-        return '${(diff.inDays / 365).floor()} years ago';
-      } else if (diff.inDays > 30) {
-        return '${(diff.inDays / 30).floor()} months ago';
-      } else if (diff.inDays > 7) {
-        return '${(diff.inDays / 7).floor()} weeks ago';
-      } else if (diff.inDays > 0) {
-        return '${diff.inDays} days ago';
-      } else if (diff.inHours > 0) {
-        return '${diff.inHours} hours ago';
-      } else if (diff.inMinutes > 0) {
-        return '${diff.inMinutes} minutes ago';
-      } else {
-        return 'Just now';
-      }
-    } catch (e) {
-      return isoString;
-    }
   }
 }

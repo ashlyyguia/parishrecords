@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../services/notifications_repository.dart';
 import '../../../widgets/app_search_bar.dart';
+import '../../../utils/when_label.dart';
 import '../admin_design_system.dart';
 
 class AdminNotificationsPage extends StatefulWidget {
@@ -689,7 +690,7 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
             ),
             if (createdAt != null)
               Text(
-                _formatDateTime(createdAt),
+                whenLabelIso(createdAt),
                 style: TextStyle(fontSize: 11, color: colorScheme.outline),
               ),
           ],
@@ -719,31 +720,5 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
         ),
       ),
     );
-  }
-
-  String _formatDateTime(String isoString) {
-    try {
-      final dt = DateTime.parse(isoString);
-      final now = DateTime.now();
-      final diff = now.difference(dt);
-
-      if (diff.inDays > 365) {
-        return '${(diff.inDays / 365).floor()} years ago';
-      } else if (diff.inDays > 30) {
-        return '${(diff.inDays / 30).floor()} months ago';
-      } else if (diff.inDays > 7) {
-        return '${(diff.inDays / 7).floor()} weeks ago';
-      } else if (diff.inDays > 0) {
-        return '${diff.inDays} days ago';
-      } else if (diff.inHours > 0) {
-        return '${diff.inHours} hours ago';
-      } else if (diff.inMinutes > 0) {
-        return '${diff.inMinutes} minutes ago';
-      } else {
-        return 'Just now';
-      }
-    } catch (e) {
-      return isoString;
-    }
   }
 }

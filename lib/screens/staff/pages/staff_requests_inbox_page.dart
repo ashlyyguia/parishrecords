@@ -11,6 +11,7 @@ import '../../../widgets/verify_request_dialog.dart';
 import '../../../services/audit_service.dart';
 import '../../../widgets/app_search_bar.dart';
 import '../../../widgets/page_header.dart';
+import '../../../utils/when_label.dart';
 
 class StaffRequestsInboxPage extends ConsumerStatefulWidget {
   const StaffRequestsInboxPage({super.key});
@@ -413,7 +414,9 @@ class _StaffRequestsInboxPageState
                   final submittedBy = RequestsRepository.submittedByName(r);
                   final type = (r['request_type'] ?? 'certificate').toString();
                   final status = (r['status'] ?? 'pending').toString();
-                  final createdAt = (r['created_at'] ?? '').toString();
+                  final createdAt = whenLabelIso(
+                    (r['requested_at'] ?? r['created_at'] ?? '').toString(),
+                  );
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -584,10 +587,13 @@ class _RequestCard extends StatelessWidget {
                       color: colorScheme.onSurface.withValues(alpha: 0.5),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      'Submitted: $createdAt',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurface.withValues(alpha: 0.5),
+                    Flexible(
+                      child: Text(
+                        'Requested $createdAt',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurface.withValues(alpha: 0.7),
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],

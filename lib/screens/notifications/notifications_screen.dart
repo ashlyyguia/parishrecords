@@ -6,6 +6,7 @@ import '../../app/notification_routes.dart';
 import '../../models/notification.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
+import '../../utils/when_label.dart';
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
@@ -184,7 +185,7 @@ class NotificationsScreen extends ConsumerWidget {
                     Row(
                       children: [
                         Text(
-                          _formatTimestamp(createdAt),
+                          whenLabel(createdAt),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurface.withValues(alpha: 0.6),
                           ),
@@ -562,15 +563,4 @@ class _NotificationsErrorState extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatTimestamp(DateTime dt) {
-  final local = dt.toLocal();
-  String two(int v) => v.toString().padLeft(2, '0');
-  final y = local.year.toString();
-  final m = two(local.month);
-  final d = two(local.day);
-  final h = two(local.hour);
-  final min = two(local.minute);
-  return '$y-$m-$d $h:$min';
 }
