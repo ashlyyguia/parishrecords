@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/app_colors.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/unread_notifications_badge.dart';
 
 /// Enhanced Admin Shell with modern UX patterns
 class EnhancedAdminShell extends ConsumerStatefulWidget {
@@ -631,6 +632,13 @@ class _AdminShellState extends ConsumerState<EnhancedAdminShell> {
                 icon: Icons.notifications_outlined,
                 onTap: () => context.go('/admin/notifications'),
                 colorScheme: colorScheme,
+                badge: UnreadNotificationsBadge(
+                  child: Icon(
+                    Icons.notifications_outlined,
+                    size: 20,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
               ),
               const SizedBox(width: 8),
               if (!compact) ...[

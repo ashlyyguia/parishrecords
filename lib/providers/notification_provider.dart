@@ -23,7 +23,7 @@ final notificationsProvider = FutureProvider<List<LocalNotification>>((
   final auth = ref.watch(authProvider);
   if (!auth.initialized || auth.user == null) return [];
   final repo = ref.watch(notificationsRepositoryProvider);
-  return repo.listStrict(limit: 100, roleHint: auth.user!.role);
+  return repo.listStrict(roleHint: auth.user!.role);
 });
 
 /// Derived provider that exposes the unread notifications count

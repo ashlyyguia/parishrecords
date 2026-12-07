@@ -6,6 +6,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/notification.dart';
 
+/// How many of the newest notifications every inbox reads. The bell badge
+/// and the notification pages must use the same number, otherwise their
+/// unread counts disagree (the newest N are fetched first, then filtered to
+/// the ones this user can see).
+const int inboxFetchLimit = 100;
+
 class NotificationsRepository {
   static const Duration _timeout = Duration(seconds: 20);
 
@@ -365,7 +371,7 @@ class NotificationsRepository {
   }
 
   Future<List<LocalNotification>> list({
-    int limit = 100,
+    int limit = inboxFetchLimit,
     String? roleHint,
   }) async {
     final uid = _requireUid();
@@ -435,7 +441,7 @@ class NotificationsRepository {
   }
 
   Future<List<LocalNotification>> listStrict({
-    int limit = 100,
+    int limit = inboxFetchLimit,
     String? roleHint,
   }) async {
     return list(limit: limit, roleHint: roleHint);
