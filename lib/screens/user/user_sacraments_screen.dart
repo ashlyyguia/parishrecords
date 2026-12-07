@@ -134,15 +134,18 @@ class UserSacramentsScreen extends ConsumerWidget {
             onRefresh: () async => ref.invalidate(mySacramentsProvider),
             child: ListView.separated(
               padding: const EdgeInsets.all(16),
-              itemCount: rows.length,
+              // First item is the linked-records summary.
+              itemCount: rows.length + 1,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, i) => _buildSacramentTile(
-                rows[i],
-                theme,
-                colorScheme,
-                context,
-                ref,
-              ),
+              itemBuilder: (context, i) => i == 0
+                  ? _buildLinkedSummary(rows, theme, colorScheme)
+                  : _buildSacramentTile(
+                      rows[i - 1],
+                      theme,
+                      colorScheme,
+                      context,
+                      ref,
+                    ),
             ),
           );
         },
@@ -310,6 +313,170 @@ class UserSacramentsScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// How many records are linked, to how many members, and per sacrament.
+  Widget _buildLinkedSummary(
+    List<Map<String, dynamic>> rows,
+    ThemeData theme,
+    ColorScheme colorScheme,
+  ) {
+    String typeOf(Map<String, dynamic> r) =>
+        (r['sacrament_type'] ?? r['type'] ?? 'record').toString().toLowerCase();
+    String labelOf(String type) {
+      switch (type) {
+        case 'baptism':
+          return 'Baptism';
+        case 'confirmation':
+          return 'Confirmation';
+        case 'marriage':
+          return 'Marriage';
+        case 'death':
+        case 'funeral':
+        case 'burial':
+          return 'Funeral';
+        default:
+          return 'Other';
+      }
+    }
+
+    // Count by display label so death/funeral/burial share one chip, in a
+    // fixed order.
+    const order = ['Baptism', 'Confirmation', 'Marriage', 'Funeral', 'Other'];
+    final byLabel = <String, int>{};
+    final typeForLabel = <String, String>{};
+    for (final r in rows) {
+      final t = typeOf(r);
+      final l = labelOf(t);
+      byLabel[l] = (byLabel[l] ?? 0) + 1;
+      typeForLabel.putIfAbsent(l, () => t);
+    }
+    final members = rows
+        .map((r) => (r['member_name'] ?? '').toString().trim())
+        .where((m) => m.isNotEmpty && m != 'You')
+        .toSet()
+        .length;
+    final total = rows.length;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              colorScheme.primary.withValues(alpha: 0.10),
+              colorScheme.surface,
+            ),
+            colorScheme.surface,
+          ],
+        ),
+        border: Border.all(color: colorScheme.primary.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: colorScheme.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(Icons.link_rounded, color: colorScheme.primary),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$total ${total == 1 ? 'record' : 'records'} linked',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (members > 0)
+                      Text(
+                        'Across $members household '
+                        '${members == 1 ? 'member' : 'members'}',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final label in order)
+                if (byLabel.containsKey(label))
+                  _countChip(
+                    label: label,
+                    count: byLabel[label]!,
+                    icon: _getSacramentIcon(typeForLabel[label]!),
+                    color: _getSacramentColor(typeForLabel[label]!),
+                    theme: theme,
+                  ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _countChip({
+    required String label,
+    required int count,
+    required IconData icon,
+    required Color color,
+    required ThemeData theme,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
