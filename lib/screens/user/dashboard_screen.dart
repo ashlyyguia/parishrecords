@@ -78,24 +78,32 @@ class DashboardScreen extends ConsumerWidget {
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
-              final crossAxisCount = constraints.maxWidth < 600 ? 2 : 4;
-              return GridView.count(
-                crossAxisCount: crossAxisCount,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
+              final w = constraints.maxWidth;
+              final crossAxisCount = w >= 960 ? 4 : 2;
+              final gap = w < 480 ? 12.0 : 16.0;
+              return GridView(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: crossAxisCount,
+                  crossAxisSpacing: gap,
+                  mainAxisSpacing: gap,
+                  // Fixed height keeps the cards compact at any width
+                  // (an aspect ratio made them tall and mostly empty).
+                  mainAxisExtent: DashboardKpiCard.height,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                childAspectRatio: 1.5,
                 children: [
                   DashboardKpiCard(
                     title: 'Members',
+                    caption: 'In your household',
                     value: '${members.length}',
                     icon: Icons.people_outline,
                     color: colorScheme.primary,
-                    onTap: () => context.go('/user/household'),
+                    onTap: () => context.go('/user/profile'),
                   ),
                   DashboardKpiCard(
                     title: 'Pending',
+                    caption: 'Awaiting review',
                     value: '$pendingRequests',
                     icon: Icons.assignment_late_outlined,
                     color: Colors.orange,
@@ -103,6 +111,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   DashboardKpiCard(
                     title: 'My Requests',
+                    caption: 'All certificate requests',
                     value: '${requests.length}',
                     icon: Icons.assignment_outlined,
                     color: Colors.blue,
@@ -110,6 +119,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   DashboardKpiCard(
                     title: 'Sacraments',
+                    caption: 'On parish record',
                     value: '$sacramentsCount',
                     icon: Icons.church_outlined,
                     color: Colors.indigo,
@@ -163,11 +173,7 @@ class DashboardScreen extends ConsumerWidget {
     for (final raw in requests) {
       if (raw is! Map) continue;
       final r = Map<String, dynamic>.from(raw);
-      activities.add({
-        'raw': r,
-        'type': 'request',
-        'when': r['requested_at'],
-      });
+      activities.add({'raw': r, 'type': 'request', 'when': r['requested_at']});
     }
     activities.sort((a, b) {
       final aWhen = (a['when'] ?? '').toString();
@@ -323,7 +329,7 @@ class DashboardScreen extends ConsumerWidget {
               (i) => Expanded(
                 child: Container(
                   margin: EdgeInsets.only(right: i == 0 ? 16 : 0),
-                  height: 90,
+                  height: DashboardKpiCard.height,
                   decoration: BoxDecoration(
                     color: shimmer,
                     borderRadius: BorderRadius.circular(16),
