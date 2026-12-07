@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../models/household.dart';
 import '../../../providers/household_provider.dart';
+import '../../widgets/barangay_field.dart';
 
 /// User Add Household Screen - allows users to register a new household
 class UserAddHouseholdScreen extends ConsumerStatefulWidget {
@@ -25,19 +26,8 @@ class _UserAddHouseholdScreenState
   final _contactCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
 
-  String? _selectedBarangay;
+  final _barangayCtrl = TextEditingController();
   bool _isSaving = false;
-
-  final List<String> _barangays = [
-    'Poblacion',
-    'San Isidro',
-    'San Jose',
-    'San Juan',
-    'San Pedro',
-    'San Roque',
-    'Santa Cruz',
-    'Santa Maria',
-  ];
 
   @override
   void dispose() {
@@ -45,6 +35,7 @@ class _UserAddHouseholdScreenState
     _headOfFamilyNameCtrl.dispose();
     _addressCtrl.dispose();
     _cityCtrl.dispose();
+    _barangayCtrl.dispose();
     _contactCtrl.dispose();
     _emailCtrl.dispose();
     super.dispose();
@@ -52,7 +43,7 @@ class _UserAddHouseholdScreenState
 
   Future<void> _saveHousehold() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedBarangay == null) {
+    if (_barangayCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Please select a barangay')));
@@ -72,7 +63,7 @@ class _UserAddHouseholdScreenState
         familyName: _familyNameCtrl.text.trim(),
         headOfFamilyId: '', // assigned later when members are added
         address: _addressCtrl.text.trim(),
-        barangay: _selectedBarangay!,
+        barangay: _barangayCtrl.text.trim(),
         city: _cityCtrl.text.trim(),
         contactNumber: _contactCtrl.text.trim(),
         email: _emailCtrl.text.trim(),
@@ -237,30 +228,14 @@ class _UserAddHouseholdScreenState
                             },
                           ),
                           const SizedBox(height: 12),
-                          DropdownButtonFormField<String>(
-                            value: _selectedBarangay,
+                          BarangayField(
+                            controller: _barangayCtrl,
                             decoration: const InputDecoration(
                               labelText: 'Barangay *',
                               prefixIcon: Icon(Icons.map_outlined),
                               border: OutlineInputBorder(),
                             ),
-                            hint: const Text('Select Barangay'),
-                            items: _barangays
-                                .map(
-                                  (barangay) => DropdownMenuItem(
-                                    value: barangay,
-                                    child: Text(barangay),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) =>
-                                setState(() => _selectedBarangay = val),
-                            validator: (val) {
-                              if (val == null || val.isEmpty) {
-                                return 'Please select a barangay';
-                              }
-                              return null;
-                            },
+                            required: true,
                           ),
                           const SizedBox(height: 12),
                           TextFormField(

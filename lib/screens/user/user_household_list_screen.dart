@@ -187,12 +187,16 @@ class _UserHouseholdListScreenState
   Future<void> _showFiltersSheet(BuildContext context) async {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final barangays = <String>[
-      'Poblacion',
-      'San Isidro',
-      'San Jose',
-      'San Juan',
-    ];
+    // Admin-managed list; falls back to the barangays households use.
+    var barangays = await ref
+        .read(barangayListProvider.future)
+        .catchError((_) => const <String>[]);
+    if (barangays.isEmpty) {
+      barangays = await ref
+          .read(barangaysProvider.future)
+          .catchError((_) => const <String>[]);
+    }
+    if (!context.mounted) return;
     final statuses = <String>['Active', 'Inactive'];
 
     await showModalBottomSheet<void>(

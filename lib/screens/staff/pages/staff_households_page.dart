@@ -11,6 +11,8 @@ import '../../../providers/household_provider.dart';
 import '../../../widgets/app_empty_state.dart';
 import '../../../widgets/app_loading.dart';
 import '../../../widgets/app_search_bar.dart';
+import '../../../widgets/barangay_field.dart';
+import '../../../widgets/manage_barangays_dialog.dart';
 import '../../../widgets/page_header.dart';
 import '../../../widgets/record_date_range_filters.dart';
 
@@ -126,6 +128,15 @@ class _StaffHouseholdsPageState extends ConsumerState<StaffHouseholdsPage> {
       subtitle: totalItems == 0
           ? 'Search, filter by barangay or registration date'
           : '$totalItems household${totalItems == 1 ? '' : 's'} in view',
+      actions: [
+        // Only the admin keeps the barangay list (staff share this page).
+        if (GoRouterState.of(context).uri.path.startsWith('/admin'))
+          OutlinedButton.icon(
+            onPressed: () => showManageBarangaysDialog(context),
+            icon: const Icon(Icons.map_outlined, size: 18),
+            label: const Text('Barangays'),
+          ),
+      ],
       margin: EdgeInsets.fromLTRB(
         isMobile ? 16 : 24,
         isMobile ? 16 : 24,
@@ -1238,13 +1249,12 @@ class _HouseholdFormDialogState extends State<_HouseholdFormDialog> {
               Row(
                 children: [
                   Expanded(
-                    child: TextFormField(
+                    child: BarangayField(
                       controller: _barangayCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Barangay *',
                       ),
-                      validator: (v) =>
-                          v?.trim().isEmpty == true ? 'Required' : null,
+                      required: true,
                     ),
                   ),
                   const SizedBox(width: 12),

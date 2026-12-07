@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../models/household.dart';
 import '../../../providers/household_provider.dart';
+import '../../widgets/barangay_field.dart';
 
 /// User Edit Household Screen - allows updating existing household information
 class UserEditHouseholdScreen extends ConsumerStatefulWidget {
@@ -27,22 +28,11 @@ class _UserEditHouseholdScreenState
   final _contactCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
 
-  String? _selectedBarangay;
+  final _barangayCtrl = TextEditingController();
   bool _isActive = true;
   bool _isLoading = true;
   bool _isSaving = false;
   Household? _household;
-
-  final List<String> _barangays = [
-    'Poblacion',
-    'San Isidro',
-    'San Jose',
-    'San Juan',
-    'San Pedro',
-    'San Roque',
-    'Santa Cruz',
-    'Santa Maria',
-  ];
 
   @override
   void initState() {
@@ -56,6 +46,7 @@ class _UserEditHouseholdScreenState
     _headOfFamilyNameCtrl.dispose();
     _addressCtrl.dispose();
     _cityCtrl.dispose();
+    _barangayCtrl.dispose();
     _contactCtrl.dispose();
     _emailCtrl.dispose();
     super.dispose();
@@ -77,7 +68,7 @@ class _UserEditHouseholdScreenState
           _cityCtrl.text = household.city;
           _contactCtrl.text = household.contactNumber;
           _emailCtrl.text = household.email;
-          _selectedBarangay = household.barangay;
+          _barangayCtrl.text = household.barangay;
           _isActive = !household.isArchived;
           _isLoading = false;
         });
@@ -94,7 +85,7 @@ class _UserEditHouseholdScreenState
 
   Future<void> _updateHousehold() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedBarangay == null) {
+    if (_barangayCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Please select a barangay')));
@@ -116,7 +107,7 @@ class _UserEditHouseholdScreenState
       final updatedHousehold = _household!.copyWith(
         familyName: _familyNameCtrl.text.trim(),
         address: _addressCtrl.text.trim(),
-        barangay: _selectedBarangay!,
+        barangay: _barangayCtrl.text.trim(),
         city: _cityCtrl.text.trim(),
         contactNumber: _contactCtrl.text.trim(),
         email: _emailCtrl.text.trim(),
@@ -343,29 +334,14 @@ class _UserEditHouseholdScreenState
                             },
                           ),
                           const SizedBox(height: 12),
-                          DropdownButtonFormField<String>(
-                            value: _selectedBarangay,
+                          BarangayField(
+                            controller: _barangayCtrl,
                             decoration: const InputDecoration(
                               labelText: 'Barangay *',
                               prefixIcon: Icon(Icons.map_outlined),
                               border: OutlineInputBorder(),
                             ),
-                            items: _barangays
-                                .map(
-                                  (barangay) => DropdownMenuItem(
-                                    value: barangay,
-                                    child: Text(barangay),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) =>
-                                setState(() => _selectedBarangay = val),
-                            validator: (val) {
-                              if (val == null || val.isEmpty) {
-                                return 'Please select a barangay';
-                              }
-                              return null;
-                            },
+                            required: true,
                           ),
                           const SizedBox(height: 12),
                           TextFormField(

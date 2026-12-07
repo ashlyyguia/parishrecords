@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/household.dart';
+import '../services/barangay_repository.dart';
 import '../services/household_repository.dart';
 import '../utils/record_date_filter.dart';
 import 'user_providers.dart' show currentUidProvider;
@@ -58,6 +59,16 @@ final householdMembersStreamProvider =
 final barangaysProvider = FutureProvider<List<String>>((ref) async {
   final repo = ref.watch(householdRepositoryProvider);
   return repo.getBarangays();
+});
+
+final barangayRepositoryProvider = Provider<BarangayRepository>(
+  (ref) => BarangayRepository(),
+);
+
+/// The admin-managed barangay list offered in household forms (live).
+final barangayListProvider = StreamProvider<List<String>>((ref) {
+  ref.watch(currentUidProvider);
+  return ref.read(barangayRepositoryProvider).watchBarangays();
 });
 
 /// Provider for household statistics

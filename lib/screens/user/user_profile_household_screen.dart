@@ -13,6 +13,7 @@ import '../../providers/household_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../models/household.dart';
 import '../../widgets/app_loading.dart';
+import '../../widgets/barangay_field.dart';
 import '../../widgets/member_parish_records_sheet.dart';
 
 class UserProfileHouseholdScreen extends ConsumerStatefulWidget {
@@ -968,7 +969,7 @@ class _UserProfileHouseholdScreenState
                               Row(
                                 children: [
                                   Expanded(
-                                    child: TextFormField(
+                                    child: BarangayField(
                                       controller: _barangayCtrl,
                                       decoration: const InputDecoration(
                                         labelText: 'Barangay',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../services/admin_repository.dart';
 import '../../../widgets/app_search_bar.dart';
+import '../../../widgets/manage_barangays_dialog.dart';
 import '../../../widgets/page_header.dart';
 
 class AdminSettingsPage extends StatefulWidget {
@@ -133,6 +134,25 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                     ),
                   ),
                 ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Card(
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 8,
+              ),
+              leading: const Icon(Icons.map_outlined),
+              title: const Text('Barangays'),
+              subtitle: const Text(
+                'The list offered in the Barangay field when adding or '
+                'editing a household.',
+              ),
+              trailing: FilledButton.tonal(
+                onPressed: () => showManageBarangaysDialog(context),
+                child: const Text('Manage'),
               ),
             ),
           ),
