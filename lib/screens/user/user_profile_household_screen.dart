@@ -74,7 +74,14 @@ class _UserProfileHouseholdScreenState
     if (_saving) return false;
 
     final formOk = _formKey.currentState?.validate() ?? true;
-    if (!formOk) return false;
+    if (!formOk) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please complete the required fields (marked *).'),
+        ),
+      );
+      return false;
+    }
 
     setState(() => _saving = true);
     debugPrint('[Profile Save] Household data: $_household');
@@ -985,9 +992,10 @@ class _UserProfileHouseholdScreenState
                                     child: BarangayField(
                                       controller: _barangayCtrl,
                                       decoration: const InputDecoration(
-                                        labelText: 'Barangay',
+                                        labelText: 'Barangay *',
                                         prefixIcon: Icon(Icons.map_outlined),
                                       ),
+                                      required: true,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
