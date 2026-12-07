@@ -2,6 +2,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../providers/notification_provider.dart';
 import '../../../services/notifications_repository.dart';
 import '../../../widgets/app_search_bar.dart';
 import '../../../utils/when_label.dart';
@@ -45,7 +47,13 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
       _itemsFuture = future;
     });
     future.then((items) {
-      if (mounted) setState(() => _lastItems = items);
+      if (!mounted) return;
+      setState(() => _lastItems = items);
+      // Keep the top-bar bell badge in step with this page.
+      ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).invalidate(notificationsProvider);
     }, onError: (_) {});
   }
 
@@ -67,7 +75,8 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
   }
 
   Future<List<Map<String, dynamic>>> _loadItems() async {
-    final list = await _repo.listStrict(limit: 50);
+    // Same fetch as the bell badge, so the Unread count matches it.
+    final list = await _repo.listStrict();
     return list
         .map(
           (n) => {
@@ -363,7 +372,7 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        _buildTab('Unread', 'unread', Icons.mark_email_unread),
+                        _buildTab('Unread', 'unread', Icons.mail_outline),
                         _buildTab('Read', 'read', Icons.drafts_outlined),
                         _buildTab('Archived', 'archived', Icons.archive),
                       ],
@@ -431,12 +440,12 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                       const SizedBox(width: 8),
                       TextButton.icon(
                         onPressed: () => _bulkSetRead(true),
-                        icon: const Icon(Icons.mark_email_read_outlined),
+                        icon: const Icon(Icons.drafts_outlined),
                         label: const Text('Mark read'),
                       ),
                       TextButton.icon(
                         onPressed: () => _bulkSetRead(false),
-                        icon: const Icon(Icons.mark_email_unread_outlined),
+                        icon: const Icon(Icons.mail_outline),
                         label: const Text('Mark unread'),
                       ),
                       TextButton.icon(
@@ -701,10 +710,10 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
             IconButton(
               tooltip: read ? 'Mark unread' : 'Mark read',
               onPressed: () => _setRead(key, !read),
+              // Shows the current state: open envelope = read,
+              // closed envelope = unread. Tapping flips it.
               icon: Icon(
-                read
-                    ? Icons.mark_email_unread_outlined
-                    : Icons.mark_email_read_outlined,
+                read ? Icons.drafts_outlined : Icons.mail,
                 color: colorScheme.primary,
               ),
             ),

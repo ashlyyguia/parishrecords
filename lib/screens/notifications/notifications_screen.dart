@@ -193,10 +193,10 @@ class NotificationsScreen extends ConsumerWidget {
                         const Spacer(),
                         IconButton(
                           tooltip: read ? 'Mark unread' : 'Mark read',
+                          // Current state: open envelope = read, closed
+                          // envelope = unread. Tapping flips it.
                           icon: Icon(
-                            read
-                                ? Icons.mark_email_unread_outlined
-                                : Icons.mark_email_read_outlined,
+                            read ? Icons.drafts_outlined : Icons.mail,
                           ),
                           onPressed: () => _toggleRead(ref, n.id, read),
                         ),
@@ -241,9 +241,7 @@ class NotificationsScreen extends ConsumerWidget {
         message: unreadTab
             ? 'New alerts for requests and parish activity will appear here.'
             : 'Notifications you have opened or marked as read will appear here.',
-        icon: unreadTab
-            ? Icons.mark_email_read_outlined
-            : Icons.drafts_outlined,
+        icon: unreadTab ? Icons.mail_outline : Icons.drafts_outlined,
       );
     }
     return RefreshIndicator(
