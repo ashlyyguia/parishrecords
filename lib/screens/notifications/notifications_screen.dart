@@ -78,15 +78,15 @@ class NotificationsScreen extends ConsumerWidget {
       await repo.dismissFromInbox(n.id);
       _invalidateNotifications(ref);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Notification deleted')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Notification deleted')));
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not delete: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not delete: $e')));
       }
     }
   }
@@ -100,13 +100,162 @@ class NotificationsScreen extends ConsumerWidget {
       await _toggleRead(ref, n.id, false);
     }
     final role = ref.read(authProvider).user?.role;
-    final route = resolveNotificationTapRoute(
-      notification: n,
-      userRole: role,
-    );
+    final route = resolveNotificationTapRoute(notification: n, userRole: role);
     if (route != null && context.mounted) {
       context.go(route);
     }
+  }
+
+  /// One notification card; shared by the Unread and Read tabs.
+  Widget _notificationCard(
+    BuildContext context,
+    WidgetRef ref,
+    LocalNotification n,
+    String? userRole,
+  ) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final title = n.title;
+    final body = n.body;
+    final read = n.read;
+    final createdAt = n.createdAt;
+    final tapRoute = resolveNotificationTapRoute(
+      notification: n,
+      userRole: userRole,
+    );
+    final canOpen = tapRoute != null;
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colorScheme.outline.withValues(alpha: 0.14)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: canOpen ? () => _openNotification(ref, context, n) : null,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                margin: const EdgeInsets.only(top: 6),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: !read
+                      ? colorScheme.primary
+                      : colorScheme.outline.withValues(alpha: 0.3),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title.isEmpty ? 'Notification' : title,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: read
+                                  ? FontWeight.w600
+                                  : FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (body.isNotEmpty)
+                      Text(
+                        body,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurface.withValues(alpha: 0.78),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Text(
+                          _formatTimestamp(createdAt),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: read ? 'Mark unread' : 'Mark read',
+                          icon: Icon(
+                            read
+                                ? Icons.mark_email_unread_outlined
+                                : Icons.mark_email_read_outlined,
+                          ),
+                          onPressed: () => _toggleRead(ref, n.id, read),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete',
+                          icon: Icon(
+                            Icons.delete_outline,
+                            color: colorScheme.error,
+                          ),
+                          onPressed: () => _deleteNotification(ref, context, n),
+                        ),
+                        if (canOpen)
+                          Icon(
+                            Icons.chevron_right,
+                            color: colorScheme.onSurface.withValues(
+                              alpha: 0.45,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tabList(
+    BuildContext context,
+    WidgetRef ref,
+    List<LocalNotification> items,
+    String? userRole, {
+    required bool unreadTab,
+  }) {
+    if (items.isEmpty) {
+      return _NotificationsEmptyState(
+        onRefresh: () => _refresh(ref),
+        title: unreadTab ? "You're all caught up" : 'No read notifications',
+        message: unreadTab
+            ? 'New alerts for requests and parish activity will appear here.'
+            : 'Notifications you have opened or marked as read will appear here.',
+        icon: unreadTab
+            ? Icons.mark_email_read_outlined
+            : Icons.drafts_outlined,
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: () => _refresh(ref),
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) =>
+            _notificationCard(context, ref, items[index], userRole),
+      ),
+    );
   }
 
   @override
@@ -115,192 +264,79 @@ class NotificationsScreen extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final userRole = ref.watch(authProvider).user?.role;
     final notificationsAsync = ref.watch(notificationsProvider);
-    final unreadCount = notificationsAsync.maybeWhen(
-      data: (rows) => rows.where((n) => !n.read && !n.archived).length,
-      orElse: () => 0,
+    final visible = notificationsAsync.maybeWhen(
+      data: (rows) => rows.where((n) => !n.archived).toList(),
+      orElse: () => const <LocalNotification>[],
     );
+    final unread = visible.where((n) => !n.read).toList();
+    final read = visible.where((n) => n.read).toList();
+    final hasData = notificationsAsync.hasValue;
 
-    return Scaffold(
-      backgroundColor: colorScheme.surface,
-      appBar: AppBar(
-        title: Row(
-          children: [
-            const Text('Notifications'),
-            if (unreadCount > 0) ...[
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '$unreadCount unread',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colorScheme.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
+    Widget tabLabel(String text, int count, bool highlight) => Tab(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(text),
+          if (hasData) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: highlight && count > 0
+                    ? colorScheme.primary
+                    : colorScheme.onSurface.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '$count',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: highlight && count > 0
+                      ? colorScheme.onPrimary
+                      : colorScheme.onSurface.withValues(alpha: 0.7),
                 ),
               ),
-            ],
-          ],
-        ),
-        actions: [
-          if (unreadCount > 0)
-            IconButton(
-              tooltip: 'Mark all as read',
-              icon: const Icon(Icons.mark_email_read_outlined),
-              onPressed: () => _markAllRead(ref),
             ),
+          ],
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () => _refresh(ref),
-        child: notificationsAsync.when(
+    );
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: colorScheme.surface,
+        appBar: AppBar(
+          title: const Text('Notifications'),
+          actions: [
+            if (unread.isNotEmpty)
+              TextButton.icon(
+                icon: const Icon(Icons.done_all_rounded),
+                label: const Text('Mark all read'),
+                onPressed: () => _markAllRead(ref),
+              ),
+            const SizedBox(width: 8),
+          ],
+          bottom: TabBar(
+            tabs: [
+              tabLabel('Unread', unread.length, true),
+              tabLabel('Read', read.length, false),
+            ],
+          ),
+        ),
+        body: notificationsAsync.when(
+          // Keep showing the last list while the 10s auto-refresh runs.
+          skipLoadingOnRefresh: true,
+          skipLoadingOnReload: true,
           loading: () => _buildSkeletonNotifications(colorScheme),
           error: (e, _) =>
               _NotificationsErrorState(onRetry: () => _refresh(ref), error: e),
-          data: (rows) {
-            final visible = rows.where((n) => !n.archived).toList();
-            if (visible.isEmpty) {
-              return _NotificationsEmptyState(onRefresh: () => _refresh(ref));
-            }
-            return ListView.separated(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              itemCount: visible.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final n = visible[index];
-                final title = n.title;
-                final body = n.body;
-                final read = n.read;
-                final createdAt = n.createdAt;
-                final tapRoute = resolveNotificationTapRoute(
-                  notification: n,
-                  userRole: userRole,
-                );
-                final canOpen = tapRoute != null;
-
-                return Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                      color: colorScheme.outline.withValues(alpha: 0.14),
-                    ),
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: canOpen
-                        ? () => _openNotification(ref, context, n)
-                        : null,
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: 10,
-                            height: 10,
-                            margin: const EdgeInsets.only(top: 6),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: !read
-                                  ? colorScheme.primary
-                                  : colorScheme.outline.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        title.isEmpty
-                                            ? 'Notification'
-                                            : title,
-                                        style:
-                                            theme.textTheme.titleSmall?.copyWith(
-                                          fontWeight: read
-                                              ? FontWeight.w600
-                                              : FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                if (body.isNotEmpty)
-                                  Text(
-                                    body,
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: colorScheme.onSurface.withValues(
-                                        alpha: 0.78,
-                                      ),
-                                    ),
-                                  ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    Text(
-                                      _formatTimestamp(createdAt),
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: colorScheme.onSurface.withValues(
-                                          alpha: 0.6,
-                                        ),
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    IconButton(
-                                      tooltip:
-                                          read ? 'Mark unread' : 'Mark read',
-                                      icon: Icon(
-                                        read
-                                            ? Icons.mark_email_unread_outlined
-                                            : Icons.mark_email_read_outlined,
-                                      ),
-                                      onPressed: () =>
-                                          _toggleRead(ref, n.id, read),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Delete',
-                                      icon: Icon(
-                                        Icons.delete_outline,
-                                        color: colorScheme.error,
-                                      ),
-                                      onPressed: () => _deleteNotification(
-                                        ref,
-                                        context,
-                                        n,
-                                      ),
-                                    ),
-                                    if (canOpen)
-                                      Icon(
-                                        Icons.chevron_right,
-                                        color: colorScheme.onSurface.withValues(
-                                          alpha: 0.45,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
+          data: (_) => TabBarView(
+            children: [
+              _tabList(context, ref, unread, userRole, unreadTab: true),
+              _tabList(context, ref, read, userRole, unreadTab: false),
+            ],
+          ),
         ),
       ),
     );
@@ -389,9 +425,18 @@ Widget _buildSkeletonNotifications(ColorScheme colorScheme) {
 }
 
 class _NotificationsEmptyState extends StatelessWidget {
-  const _NotificationsEmptyState({this.onRefresh});
+  const _NotificationsEmptyState({
+    this.onRefresh,
+    this.title = 'No notifications yet',
+    this.message =
+        'New alerts for requests and parish activity will appear here.',
+    this.icon = Icons.notifications_none_rounded,
+  });
 
   final Future<void> Function()? onRefresh;
+  final String title;
+  final String message;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -414,15 +459,11 @@ class _NotificationsEmptyState extends StatelessWidget {
                       color: colorScheme.primary.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(20),
                     ),
-                    child: Icon(
-                      Icons.notifications_none_rounded,
-                      size: 44,
-                      color: colorScheme.primary,
-                    ),
+                    child: Icon(icon, size: 44, color: colorScheme.primary),
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'No notifications yet',
+                    title,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -430,7 +471,7 @@ class _NotificationsEmptyState extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'New alerts for requests and parish activity will appear here.',
+                    message,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurface.withValues(alpha: 0.7),
                     ),

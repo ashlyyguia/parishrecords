@@ -18,7 +18,9 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
   final _titleCtrl = TextEditingController();
   final _bodyCtrl = TextEditingController();
   final Set<String> _selected = {};
-  String _tab = 'all';
+  String _tab = 'unread';
+  // Last loaded list, used for the counts on the tab chips.
+  List<Map<String, dynamic>> _lastItems = const [];
 
   bool _creating = false;
   String? _selectedUserId;
@@ -37,9 +39,30 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
   }
 
   void _reload() {
+    final future = _loadItems();
     setState(() {
-      _itemsFuture = _loadItems();
+      _itemsFuture = future;
     });
+    future.then((items) {
+      if (mounted) setState(() => _lastItems = items);
+    }, onError: (_) {});
+  }
+
+  int _countFor(String tab) => _lastItems.where((m) => _inTab(m, tab)).length;
+
+  static bool _inTab(Map<String, dynamic> m, String tab) {
+    final read = m['read'] == true;
+    final archived = m['archived'] == true;
+    switch (tab) {
+      case 'unread':
+        return !read && !archived;
+      case 'read':
+        return read && !archived;
+      case 'archived':
+        return archived;
+      default:
+        return true;
+    }
   }
 
   Future<List<Map<String, dynamic>>> _loadItems() async {
@@ -333,12 +356,12 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            _buildTab('All', 'all', Icons.inbox),
                             _buildTab(
                               'Unread',
                               'unread',
                               Icons.mark_email_unread,
                             ),
+                            _buildTab('Read', 'read', Icons.drafts_outlined),
                             _buildTab('Archived', 'archived', Icons.archive),
                           ],
                         ),
@@ -451,16 +474,9 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                       }
 
                       final list = snap.data ?? const <Map<String, dynamic>>[];
-                      Iterable<Map<String, dynamic>> it = list;
-                      if (_tab == 'unread') {
-                        it = it.where(
-                          (m) =>
-                              !(m['read'] == true) && !(m['archived'] == true),
-                        );
-                      }
-                      if (_tab == 'archived') {
-                        it = it.where((m) => m['archived'] == true);
-                      }
+                      Iterable<Map<String, dynamic>> it = list.where(
+                        (m) => _inTab(m, _tab),
+                      );
 
                       final q = _searchCtrl.text.trim().toLowerCase();
                       if (q.isNotEmpty) {
@@ -487,7 +503,11 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                               ),
                               const SizedBox(height: 16),
                               Text(
-                                'No notifications',
+                                _tab == 'unread'
+                                    ? "You're all caught up"
+                                    : _tab == 'read'
+                                    ? 'No read notifications'
+                                    : 'No archived notifications',
                                 style: theme.textTheme.titleMedium?.copyWith(
                                   color: colorScheme.outline,
                                 ),
@@ -539,8 +559,9 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
   }
 
   Widget _buildTab(String label, String value, IconData icon) {
+    final count = _countFor(value);
     return AppFilterChip(
-      label: label,
+      label: '$label ($count)',
       icon: icon,
       selected: _tab == value,
       onTap: () => setState(() => _tab = value),
