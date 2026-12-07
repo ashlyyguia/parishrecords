@@ -1,0 +1,6 @@
+{
+  "admin": "admin@example.com",
+  "staff": "staff@example.com",
+  "finance": "finance@example.com",
+  "user": "parishioner@example.com"
+}

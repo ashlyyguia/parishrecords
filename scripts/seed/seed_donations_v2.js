@@ -17,7 +17,7 @@ const f = require('./fs.js');
 const TAG = 'donations-cash-2026-v2';
 const PREVIOUS_TAG = 'donations-cash-2026'; // seed_donations.js (had "General")
 const DOCS = 'projects/holyparish/databases/(default)/documents';
-const FINANCE_EMAIL = 'gonzagaprince919@gmail.com';
+const FINANCE_EMAIL = require('./accounts.js').finance;
 
 const args = process.argv.slice(2);
 const has = (a) => args.includes(a);
