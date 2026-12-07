@@ -12,9 +12,8 @@
 #   ocr_service/scripts/start-ocr-service.sh            # port 8000, key dev-key
 #   OCR_SERVICE_KEY=... PORT=8000 ocr_service/scripts/start-ocr-service.sh
 #
-# The key defaults to the value in backend/.env (dev-key) so the header the
-# backend sends matches out of the box for local dev. Override for anything
-# real.
+# The key comes from the shell, else ocr_service/.env, else dev-key. It must
+# match OCR_SERVICE_KEY in backend/.env or every grid call is rejected.
 set -euo pipefail
 
 # Resolve ocr_service/ regardless of where the script is invoked from.
@@ -33,9 +32,13 @@ else
   exit 1
 fi
 
-export OCR_SERVICE_KEY="${OCR_SERVICE_KEY:-dev-key}"
+# Fall back to dev-key only when neither the shell nor ocr_service/.env sets a
+# key; otherwise the .env key (which should match backend/.env) is used.
+if [ -z "${OCR_SERVICE_KEY:-}" ] && ! grep -qs '^OCR_SERVICE_KEY=.' .env; then
+  export OCR_SERVICE_KEY=dev-key
+fi
 PORT="${PORT:-8000}"
 
-echo "Starting CV grid service on http://127.0.0.1:${PORT} (key: ${OCR_SERVICE_KEY})"
+echo "Starting CV grid service on http://127.0.0.1:${PORT} (key: ${OCR_SERVICE_KEY:-from ocr_service/.env})"
 echo "Keep this window open while scanning. Ctrl+C to stop."
 exec "$PYTHON" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT"

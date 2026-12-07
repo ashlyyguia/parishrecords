@@ -12,9 +12,10 @@ if not exist ".venv310\Scripts\python.exe" (
   exit /b 1
 )
 
-if "%OCR_SERVICE_KEY%"=="" set OCR_SERVICE_KEY=dev-key
+REM Use dev-key only when neither the shell nor ocr_service\.env sets a key.
+if "%OCR_SERVICE_KEY%"=="" findstr /b /r /c:"OCR_SERVICE_KEY=." .env >nul 2>&1 || set OCR_SERVICE_KEY=dev-key
 if "%PORT%"=="" set PORT=8000
 
-echo Starting CV grid service on http://127.0.0.1:%PORT% (key: %OCR_SERVICE_KEY%)
+echo Starting CV grid service on http://127.0.0.1:%PORT% (key: %OCR_SERVICE_KEY% - blank means from .env)
 echo Keep this window open while scanning. Ctrl+C to stop.
 ".venv310\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port %PORT%
