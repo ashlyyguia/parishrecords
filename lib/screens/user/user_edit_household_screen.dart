@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../models/household.dart';
 import '../../../providers/household_provider.dart';
 import '../../widgets/barangay_field.dart';
+import '../../utils/household_defaults.dart';
 
 /// User Edit Household Screen - allows updating existing household information
 class UserEditHouseholdScreen extends ConsumerStatefulWidget {
@@ -24,7 +25,10 @@ class _UserEditHouseholdScreenState
   final _familyNameCtrl = TextEditingController();
   final _headOfFamilyNameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
-  final _cityCtrl = TextEditingController();
+  // Fixed to the parish's location; shown read-only in the form.
+  final _cityCtrl = TextEditingController(text: kDefaultHouseholdCity);
+  final _provinceCtrl = TextEditingController(text: kDefaultHouseholdProvince);
+  final _zipCodeCtrl = TextEditingController(text: kDefaultHouseholdZipCode);
   final _contactCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
 
@@ -46,6 +50,8 @@ class _UserEditHouseholdScreenState
     _headOfFamilyNameCtrl.dispose();
     _addressCtrl.dispose();
     _cityCtrl.dispose();
+    _provinceCtrl.dispose();
+    _zipCodeCtrl.dispose();
     _barangayCtrl.dispose();
     _contactCtrl.dispose();
     _emailCtrl.dispose();
@@ -65,7 +71,6 @@ class _UserEditHouseholdScreenState
           _headOfFamilyNameCtrl.text =
               (household.metadata['headOfFamilyName'] as String?) ?? '';
           _addressCtrl.text = household.address;
-          _cityCtrl.text = household.city;
           _contactCtrl.text = household.contactNumber;
           _emailCtrl.text = household.email;
           _barangayCtrl.text = household.barangay;
@@ -109,6 +114,8 @@ class _UserEditHouseholdScreenState
         address: _addressCtrl.text.trim(),
         barangay: _barangayCtrl.text.trim(),
         city: _cityCtrl.text.trim(),
+        province: _provinceCtrl.text.trim(),
+        zipCode: _zipCodeCtrl.text.trim(),
         contactNumber: _contactCtrl.text.trim(),
         email: _emailCtrl.text.trim(),
         isArchived: !_isActive,
@@ -346,6 +353,7 @@ class _UserEditHouseholdScreenState
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _cityCtrl,
+                            readOnly: true,
                             decoration: const InputDecoration(
                               labelText: 'City / Municipality *',
                               prefixIcon: Icon(Icons.location_city_outlined),
@@ -357,6 +365,37 @@ class _UserEditHouseholdScreenState
                               }
                               return null;
                             },
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _provinceCtrl,
+                                  readOnly: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Province',
+                                    prefixIcon: Icon(Icons.public_outlined),
+                                    border: OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _zipCodeCtrl,
+                                  readOnly: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'ZIP Code',
+                                    prefixIcon: Icon(
+                                      Icons.markunread_mailbox_outlined,
+                                    ),
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  keyboardType: TextInputType.number,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),

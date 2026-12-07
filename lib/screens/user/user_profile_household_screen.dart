@@ -14,6 +14,7 @@ import '../../providers/notification_provider.dart';
 import '../../models/household.dart';
 import '../../widgets/app_loading.dart';
 import '../../widgets/barangay_field.dart';
+import '../../utils/household_defaults.dart';
 import '../../widgets/member_parish_records_sheet.dart';
 
 class UserProfileHouseholdScreen extends ConsumerStatefulWidget {
@@ -39,6 +40,10 @@ class _UserProfileHouseholdScreenState
   final _addressCtrl = TextEditingController();
   final _barangayCtrl = TextEditingController();
   final _householdContactCtrl = TextEditingController();
+  // Fixed to the parish's location; shown read-only in the form.
+  final _cityCtrl = TextEditingController(text: kDefaultHouseholdCity);
+  final _provinceCtrl = TextEditingController(text: kDefaultHouseholdProvince);
+  final _zipCodeCtrl = TextEditingController(text: kDefaultHouseholdZipCode);
 
   final _formKey = GlobalKey<FormState>();
   bool _consent = false;
@@ -59,6 +64,9 @@ class _UserProfileHouseholdScreenState
     _addressCtrl.dispose();
     _barangayCtrl.dispose();
     _householdContactCtrl.dispose();
+    _cityCtrl.dispose();
+    _provinceCtrl.dispose();
+    _zipCodeCtrl.dispose();
     super.dispose();
   }
 
@@ -89,6 +97,9 @@ class _UserProfileHouseholdScreenState
               : _nameCtrl.text.trim(),
           address: _addressCtrl.text.trim(),
           barangay: _barangayCtrl.text.trim(),
+          city: _cityCtrl.text.trim(),
+          province: _provinceCtrl.text.trim(),
+          zipCode: _zipCodeCtrl.text.trim(),
           contactNumber: _householdContactCtrl.text.trim(),
           email: _emailCtrl.text.trim(),
           metadata: headMeta,
@@ -107,7 +118,9 @@ class _UserProfileHouseholdScreenState
           headOfFamilyId: '',
           address: _addressCtrl.text.trim(),
           barangay: _barangayCtrl.text.trim(),
-          city: '',
+          city: _cityCtrl.text.trim(),
+          province: _provinceCtrl.text.trim(),
+          zipCode: _zipCodeCtrl.text.trim(),
           contactNumber: _householdContactCtrl.text.trim(),
           email: _emailCtrl.text.trim(),
           metadata: headMeta,
@@ -987,6 +1000,46 @@ class _UserProfileHouseholdScreenState
                                       ),
                                       keyboardType: TextInputType.phone,
                                       validator: _phoneValidator,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: _cityCtrl,
+                                readOnly: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'City / Municipality',
+                                  prefixIcon: Icon(
+                                    Icons.location_city_outlined,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _provinceCtrl,
+                                      readOnly: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Province',
+                                        prefixIcon: Icon(Icons.public_outlined),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _zipCodeCtrl,
+                                      readOnly: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'ZIP Code',
+                                        prefixIcon: Icon(
+                                          Icons.markunread_mailbox_outlined,
+                                        ),
+                                      ),
+                                      keyboardType: TextInputType.number,
                                     ),
                                   ),
                                 ],

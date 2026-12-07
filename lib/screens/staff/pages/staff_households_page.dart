@@ -15,6 +15,7 @@ import '../../../widgets/barangay_field.dart';
 import '../../../widgets/manage_barangays_dialog.dart';
 import '../../../widgets/page_header.dart';
 import '../../../widgets/record_date_range_filters.dart';
+import '../../../utils/household_defaults.dart';
 
 /// Enhanced Staff/Admin screen for managing households with modern UI
 class StaffHouseholdsPage extends ConsumerStatefulWidget {
@@ -99,7 +100,11 @@ class _StaffHouseholdsPageState extends ConsumerState<StaffHouseholdsPage> {
                     ? _buildEmptyState(colorScheme)
                     : useTableView
                     ? _buildTableView(colorScheme, households)
-                    : _buildListView(colorScheme, households, isMobile: isMobile),
+                    : _buildListView(
+                        colorScheme,
+                        households,
+                        isMobile: isMobile,
+                      ),
 
                 // Pagination
                 if (totalPages > 1)
@@ -295,9 +300,9 @@ class _StaffHouseholdsPageState extends ConsumerState<StaffHouseholdsPage> {
                   'Registration date: '
                   '${_from != null ? df.format(_from!) : '…'}'
                   ' → ${_to != null ? df.format(_to!) : '…'}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colorScheme.primary,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: colorScheme.primary),
                 ),
               ],
             ],
@@ -313,7 +318,12 @@ class _StaffHouseholdsPageState extends ConsumerState<StaffHouseholdsPage> {
     final active = households.where((h) => !h.isArchived).length;
     final archived = households.where((h) => h.isArchived).length;
     return Padding(
-      padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 16, isMobile ? 16 : 24, 0),
+      padding: EdgeInsets.fromLTRB(
+        isMobile ? 16 : 24,
+        16,
+        isMobile ? 16 : 24,
+        0,
+      ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -513,7 +523,8 @@ class _StaffHouseholdsPageState extends ConsumerState<StaffHouseholdsPage> {
               ),
             if (_from != null || _to != null)
               _FilterChip(
-                label: 'Registered: '
+                label:
+                    'Registered: '
                     '${_from != null ? df.format(_from!) : '…'}'
                     ' – ${_to != null ? df.format(_to!) : '…'}',
                 onRemove: () {
@@ -591,7 +602,8 @@ class _StaffHouseholdsPageState extends ConsumerState<StaffHouseholdsPage> {
   }
 
   Widget _buildEmptyState(ColorScheme colorScheme) {
-    final noFilters = _searchCtrl.text.isEmpty &&
+    final noFilters =
+        _searchCtrl.text.isEmpty &&
         _selectedBarangay == null &&
         _from == null &&
         _to == null;
@@ -642,7 +654,6 @@ class _StaffHouseholdsPageState extends ConsumerState<StaffHouseholdsPage> {
       );
     }
   }
-
 }
 
 /// Enhanced card widget for displaying a household
@@ -1086,10 +1097,7 @@ class _TableRow extends StatelessWidget {
             ),
           ),
           // Head of Family — resolved from metadata or household members
-          Expanded(
-            flex: 2,
-            child: _HeadOfFamilyName(household: household),
-          ),
+          Expanded(flex: 2, child: _HeadOfFamilyName(household: household)),
           // Members count — fetched live
           Expanded(
             flex: 1,
@@ -1166,9 +1174,10 @@ class _HouseholdFormDialogState extends State<_HouseholdFormDialog> {
   final _familyNameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _barangayCtrl = TextEditingController();
-  final _cityCtrl = TextEditingController();
-  final _provinceCtrl = TextEditingController();
-  final _zipCodeCtrl = TextEditingController();
+  // Fixed to the parish's location; shown read-only in the form.
+  final _cityCtrl = TextEditingController(text: kDefaultHouseholdCity);
+  final _provinceCtrl = TextEditingController(text: kDefaultHouseholdProvince);
+  final _zipCodeCtrl = TextEditingController(text: kDefaultHouseholdZipCode);
   final _contactCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
@@ -1183,9 +1192,6 @@ class _HouseholdFormDialogState extends State<_HouseholdFormDialog> {
           (widget.household!.metadata['headOfFamilyName'] as String?) ?? '';
       _addressCtrl.text = widget.household!.address;
       _barangayCtrl.text = widget.household!.barangay;
-      _cityCtrl.text = widget.household!.city;
-      _provinceCtrl.text = widget.household!.province;
-      _zipCodeCtrl.text = widget.household!.zipCode;
       _contactCtrl.text = widget.household!.contactNumber;
       _emailCtrl.text = widget.household!.email;
       _notesCtrl.text = widget.household!.notes ?? '';
@@ -1261,6 +1267,7 @@ class _HouseholdFormDialogState extends State<_HouseholdFormDialog> {
                   Expanded(
                     child: TextFormField(
                       controller: _cityCtrl,
+                      readOnly: true,
                       decoration: const InputDecoration(
                         labelText: 'City/Municipality *',
                       ),
@@ -1276,6 +1283,7 @@ class _HouseholdFormDialogState extends State<_HouseholdFormDialog> {
                   Expanded(
                     child: TextFormField(
                       controller: _provinceCtrl,
+                      readOnly: true,
                       decoration: const InputDecoration(labelText: 'Province'),
                     ),
                   ),
@@ -1283,6 +1291,7 @@ class _HouseholdFormDialogState extends State<_HouseholdFormDialog> {
                   Expanded(
                     child: TextFormField(
                       controller: _zipCodeCtrl,
+                      readOnly: true,
                       decoration: const InputDecoration(labelText: 'ZIP Code'),
                     ),
                   ),
@@ -1431,10 +1440,7 @@ class _HeadOfFamilyNameState extends ConsumerState<_HeadOfFamilyName> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     if (_loading) {
-      return Text(
-        '…',
-        style: TextStyle(color: colorScheme.onSurfaceVariant),
-      );
+      return Text('…', style: TextStyle(color: colorScheme.onSurfaceVariant));
     }
     final display = (_name ?? '').trim();
     return Text(
