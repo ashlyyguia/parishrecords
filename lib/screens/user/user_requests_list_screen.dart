@@ -270,8 +270,11 @@ class _UserRequestsListScreenState
         .toString();
     final submittedBy = (r['submitted_by_name'] ?? '').toString();
     final status = (r['status'] ?? 'pending').toString();
-    final statusLabel = UserRequestsRepository.statusLabel(status);
-    final statusHint = _statusHintMessage(r, status);
+    final statusLabel =
+        RequestsRepository.chapelStatusLabel(r) ??
+        UserRequestsRepository.statusLabel(status);
+    final statusHint =
+        RequestsRepository.chapelStatusHint(r) ?? _statusHintMessage(r, status);
 
     Color statusColor() {
       switch (UserRequestsRepository.filterBucket(status)) {

@@ -16,6 +16,8 @@ import '../../widgets/app_loading.dart';
 import '../../widgets/barangay_field.dart';
 import '../../utils/household_defaults.dart';
 import '../../widgets/member_parish_records_sheet.dart';
+import '../../utils/verification.dart';
+import '../../widgets/verification_status_notice.dart';
 
 class UserProfileHouseholdScreen extends ConsumerStatefulWidget {
   const UserProfileHouseholdScreen({super.key});
@@ -113,6 +115,14 @@ class _UserProfileHouseholdScreenState
           updatedAt: DateTime.now(),
         );
         await repo.updateHousehold(householdToSave);
+        if (householdToSave.verificationStatus ==
+            VerificationStatus.returned) {
+          // The update sent it back to the Chapel President.
+          householdToSave = householdToSave.copyWith(
+            verificationStatus: VerificationStatus.pending,
+          );
+          _household = householdToSave;
+        }
       } else {
         // Create new household
         final householdId = await repo.generateHouseholdId();
@@ -525,6 +535,9 @@ class _UserProfileHouseholdScreenState
                       email: '',
                       dateAdded: initial?.dateAdded ?? DateTime.now(),
                       isActive: true,
+                      verificationStatus:
+                          initial?.verificationStatus ??
+                          VerificationStatus.verified,
                     );
                     Navigator.pop(context, member);
                   },
@@ -615,7 +628,11 @@ class _UserProfileHouseholdScreenState
           SnackBar(
             content: Text(
               index == null
-                  ? 'Member added.$linkMsg'
+                  ? (savedMember?.verificationStatus ==
+                            VerificationStatus.pending
+                        ? 'Member added and sent to your Chapel President '
+                              'for verification.$linkMsg'
+                        : 'Member added.$linkMsg')
                   : 'Member updated.$linkMsg',
             ),
           ),
@@ -665,6 +682,12 @@ class _UserProfileHouseholdScreenState
                   subtitle: [
                     relationship,
                     birthDate,
+                    if (member.verificationStatus ==
+                        VerificationStatus.pending)
+                      'Pending verification',
+                    if (member.verificationStatus ==
+                        VerificationStatus.returned)
+                      'Returned: ${member.verificationNote ?? 'please update'}',
                   ].where((s) => s.isNotEmpty).join(' · '),
                   avatarColor: avatarColor,
                   onSacraments: () => _openParishRecords(member),
@@ -969,6 +992,14 @@ class _UserProfileHouseholdScreenState
                           subtitle: 'Address and parish registration',
                           child: Column(
                             children: [
+                              if (_household != null &&
+                                  !_household!.isVerified) ...[
+                                VerificationStatusNotice(
+                                  status: _household!.verificationStatus,
+                                  note: _household!.verificationNote,
+                                ),
+                                const SizedBox(height: 12),
+                              ],
                               TextFormField(
                                 controller: _householdNameCtrl,
                                 decoration: const InputDecoration(

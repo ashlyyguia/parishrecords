@@ -47,7 +47,7 @@ class _StaffHouseholdDetailPageState
 
     final householdAsync = ref.watch(householdProvider(widget.householdId));
     final membersAsync = ref.watch(
-      householdMembersStreamProvider(widget.householdId),
+      verifiedHouseholdMembersStreamProvider(widget.householdId),
     );
     final statsAsync = ref.watch(householdStatsProvider(widget.householdId));
 
@@ -57,6 +57,20 @@ class _StaffHouseholdDetailPageState
         data: (household) {
           if (household == null) {
             return const Center(child: Text('Household not found'));
+          }
+          if (!household.isVerified) {
+            // Not part of the parish list until the Chapel President
+            // verifies it.
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'This household is waiting for the Chapel President of its '
+                  'barangay to verify it.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
           }
 
           return NestedScrollView(

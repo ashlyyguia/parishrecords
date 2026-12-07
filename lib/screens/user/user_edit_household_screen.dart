@@ -7,6 +7,7 @@ import '../../../models/household.dart';
 import '../../../providers/household_provider.dart';
 import '../../widgets/barangay_field.dart';
 import '../../utils/household_defaults.dart';
+import '../../utils/verification.dart';
 
 /// User Edit Household Screen - allows updating existing household information
 class UserEditHouseholdScreen extends ConsumerStatefulWidget {
@@ -129,7 +130,13 @@ class _UserEditHouseholdScreenState
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Household updated successfully')),
+          SnackBar(
+            content: Text(
+              _household!.verificationStatus == VerificationStatus.returned
+                  ? 'Household updated and sent again for verification.'
+                  : 'Household updated successfully',
+            ),
+          ),
         );
         context.pop();
       }

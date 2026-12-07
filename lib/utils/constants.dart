@@ -7,6 +7,7 @@ class AppRoles {
   static const admin = 'admin';
   static const staff = 'staff';
   static const finance = 'finance';
+  static const chapelPresident = 'chapel_president';
 
   /// List of all roles in order of increasing privileges
   static const List<String> allRoles = [staff, finance, admin];
@@ -31,6 +32,8 @@ class AppRoles {
         return 'Finance';
       case staff:
         return 'Staff Member';
+      case chapelPresident:
+        return 'Chapel President';
       default:
         return role;
     }

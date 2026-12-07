@@ -9,6 +9,8 @@ String notificationsRouteForRole(String? role) {
       return '/finance/notifications';
     case 'staff':
       return '/staff/notifications';
+    case 'chapel_president':
+      return '/chapel/notifications';
     case 'parishioner':
     case 'user':
     default:
@@ -25,6 +27,8 @@ String dashboardRouteForRole(String? role) {
       return '/finance/dashboard';
     case 'staff':
       return '/staff/dashboard';
+    case 'chapel_president':
+      return '/chapel/dashboard';
     case 'parishioner':
     case 'user':
     default:
@@ -138,6 +142,9 @@ String? sanitizeNotificationRoute(String? route, String? role) {
           dashboardRouteForRole(role);
     }
     return notificationsRouteForRole(role);
+  }
+  if (r.startsWith('/chapel/')) {
+    return normalizedRole == 'chapel_president' ? r : null;
   }
   if (r.startsWith('/staff/')) {
     return normalizedRole == 'staff' || normalizedRole == 'admin' ? r : null;

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/household.dart';
+import '../utils/verification.dart';
 import 'name_match.dart';
 import 'notifications_repository.dart';
 
@@ -720,6 +721,10 @@ class HouseholdRepository {
       isArchived: data['isArchived'] == true,
       notes: data['notes'] as String?,
       metadata: (data['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
+      verificationStatus: VerificationStatus.parse(
+        data[VerificationStatus.field],
+      ),
+      verificationNote: data[VerificationStatus.noteField] as String?,
     );
   }
 
@@ -749,6 +754,10 @@ class HouseholdRepository {
       marriageRecordId: data['marriageRecordId'] as String?,
       deathRecordId: data['deathRecordId'] as String?,
       metadata: (data['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
+      verificationStatus: VerificationStatus.parse(
+        data[VerificationStatus.field],
+      ),
+      verificationNote: data[VerificationStatus.noteField] as String?,
     );
   }
 
@@ -768,9 +777,20 @@ class HouseholdRepository {
 
   // ==================== HOUSEHOLD OPERATIONS ====================
 
-  /// Create a new household
-  Future<Household> createHousehold(Household household) async {
+  /// Create a new household.
+  ///
+  /// A parishioner's household starts as pending until the Chapel President
+  /// of its barangay verifies it; [officeEntry] (admin/staff) saves it as
+  /// verified straight away.
+  Future<Household> createHousehold(
+    Household household, {
+    bool officeEntry = false,
+  }) async {
     final uid = _requireUid();
+    final status = _initialStatus(
+      officeEntry: officeEntry,
+      barangay: household.barangay,
+    );
 
     final householdId = await generateHouseholdId();
     final data = {
@@ -791,20 +811,36 @@ class HouseholdRepository {
       'created_at': FieldValue.serverTimestamp(),
       'created_by': uid,
       'userId': uid,
+      VerificationStatus.field: status,
     };
 
     final docRef = await _firestore.collection('households').add(data);
+    if (status == VerificationStatus.pending) {
+      await _notifyChapelOfHousehold(
+        householdDocId: docRef.id,
+        familyName: household.familyName,
+        barangay: household.barangay,
+      );
+    }
     // Return household with ID without re-fetching to avoid permission issues
     return household.copyWith(
       id: docRef.id,
       householdId: householdId,
       registeredAt: DateTime.now(),
+      verificationStatus: status,
     );
   }
 
-  /// Update an existing household
-  Future<void> updateHousehold(Household household) async {
+  /// Update an existing household. A parishioner fixing a household the
+  /// Chapel President returned sends it back for verification.
+  Future<void> updateHousehold(
+    Household household, {
+    bool officeEntry = false,
+  }) async {
     _requireUid();
+    final resubmit =
+        !officeEntry &&
+        household.verificationStatus == VerificationStatus.returned;
 
     final data = {
       'familyName': household.familyName,
@@ -821,9 +857,19 @@ class HouseholdRepository {
       'isArchived': household.isArchived,
       'updatedAt': FieldValue.serverTimestamp(),
       'updated_by': FirebaseAuth.instance.currentUser?.uid,
+      if (resubmit) VerificationStatus.field: VerificationStatus.pending,
     };
 
     await _firestore.collection('households').doc(household.id).update(data);
+    await _syncMemberBarangays(household.id, household.barangay);
+    if (resubmit) {
+      await _notifyChapelOfHousehold(
+        householdDocId: household.id,
+        familyName: household.familyName,
+        barangay: household.barangay,
+        resubmitted: true,
+      );
+    }
   }
 
   /// Get a single household by ID
@@ -871,9 +917,16 @@ class HouseholdRepository {
 
   // ==================== HOUSEHOLD MEMBER OPERATIONS ====================
 
-  /// Add a member to a household
-  Future<HouseholdMember> addHouseholdMember(HouseholdMember member) async {
+  /// Add a member to a household. Like households, a parishioner's new
+  /// member waits for the Chapel President; [officeEntry] skips that.
+  Future<HouseholdMember> addHouseholdMember(
+    HouseholdMember member, {
+    bool officeEntry = false,
+  }) async {
     final uid = _requireUid();
+    final household = await _householdForMember(member.householdId);
+    final barangay = household?.barangay ?? '';
+    final status = _initialStatus(officeEntry: officeEntry, barangay: barangay);
 
     final data = {
       'householdId': member.householdId,
@@ -903,10 +956,26 @@ class HouseholdRepository {
       'dateAdded': FieldValue.serverTimestamp(),
       'created_by': uid,
       'userId': uid,
+      'barangay': barangay,
+      VerificationStatus.field: status,
     };
 
     final docRef = await _firestore.collection('household_members').add(data);
-    final created = member.copyWith(id: docRef.id, dateAdded: DateTime.now());
+    final created = member.copyWith(
+      id: docRef.id,
+      dateAdded: DateTime.now(),
+      verificationStatus: status,
+    );
+    // A pending household is reviewed together with its members, so only a
+    // member joining an already verified household needs its own alert.
+    if (status == VerificationStatus.pending && household!.isVerified) {
+      await _notifyChapelOfMember(
+        memberId: docRef.id,
+        memberName: data['fullName'] as String,
+        familyName: household.familyName,
+        barangay: barangay,
+      );
+    }
 
     // Best-effort auto-link. Uses the member we just wrote instead of
     // re-reading it (autoLinkSacramentRecords reads it twice more).
@@ -921,9 +990,15 @@ class HouseholdRepository {
     return refreshed ?? created;
   }
 
-  /// Update a household member
-  Future<void> updateHouseholdMember(HouseholdMember member) async {
+  /// Update a household member. A returned member goes back to pending.
+  Future<void> updateHouseholdMember(
+    HouseholdMember member, {
+    bool officeEntry = false,
+  }) async {
     _requireUid();
+    final resubmit =
+        !officeEntry &&
+        member.verificationStatus == VerificationStatus.returned;
 
     final data = {
       'firstName': member.firstName,
@@ -950,12 +1025,26 @@ class HouseholdRepository {
       'deathRecordId': member.deathRecordId,
       'metadata': member.metadata,
       'updatedAt': FieldValue.serverTimestamp(),
+      if (resubmit) VerificationStatus.field: VerificationStatus.pending,
     };
 
     await _firestore
         .collection('household_members')
         .doc(member.id)
         .update(data);
+
+    if (resubmit) {
+      final household = await _householdForMember(member.householdId);
+      if (household != null && household.isVerified) {
+        await _notifyChapelOfMember(
+          memberId: member.id,
+          memberName: data['fullName'] as String,
+          familyName: household.familyName,
+          barangay: household.barangay,
+          resubmitted: true,
+        );
+      }
+    }
 
     try {
       await autoLinkSacramentRecords(member.id);
@@ -997,10 +1086,15 @@ class HouseholdRepository {
         .where('householdId', isEqualTo: '')
         .get();
     if (snap.docs.isEmpty) return 0;
+    final household = await _householdForMember(householdId);
+    final barangay = household?.barangay ?? '';
     final batch = _firestore.batch();
     for (final d in snap.docs) {
       batch.update(d.reference, {
         'householdId': householdId,
+        'barangay': barangay,
+        if (barangay.isNotEmpty)
+          VerificationStatus.field: VerificationStatus.pending,
         'updatedAt': FieldValue.serverTimestamp(),
       });
     }
@@ -1026,6 +1120,277 @@ class HouseholdRepository {
   Future<void> permanentlyDeleteHouseholdMember(String memberId) async {
     _requireUid();
     await _firestore.collection('household_members').doc(memberId).delete();
+  }
+
+  // ==================== CHAPEL PRESIDENT VERIFICATION ====================
+
+  String _initialStatus({required bool officeEntry, required String barangay}) {
+    // Without a barangay there is no Chapel President to route it to.
+    if (officeEntry || barangay.trim().isEmpty) {
+      return VerificationStatus.verified;
+    }
+    return VerificationStatus.pending;
+  }
+
+  Future<Household?> _householdForMember(String householdId) async {
+    if (householdId.isEmpty) return null;
+    try {
+      return await getHousehold(householdId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Keeps the `barangay` copied onto members in step with their household
+  /// (the Chapel President's access to a member goes by that field).
+  Future<void> _syncMemberBarangays(String householdId, String barangay) async {
+    if (householdId.isEmpty) return;
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      final snap = await _firestore
+          .collection('household_members')
+          .where('householdId', isEqualTo: householdId)
+          .get();
+      final batch = _firestore.batch();
+      var n = 0;
+      for (final d in snap.docs) {
+        final m = d.data();
+        if ((m['barangay'] ?? '') == barangay) continue;
+        // Parishioners may only touch members they added.
+        if (m['created_by'] != uid && m['userId'] != uid) continue;
+        batch.update(d.reference, {'barangay': barangay});
+        n++;
+      }
+      if (n > 0) await batch.commit();
+    } catch (_) {}
+  }
+
+  Future<void> _notifyChapelOfHousehold({
+    required String householdDocId,
+    required String familyName,
+    required String barangay,
+    bool resubmitted = false,
+  }) async {
+    final name = familyName.trim().isEmpty ? 'A household' : familyName.trim();
+    try {
+      await NotificationsRepository().notifyChapelPresidents(
+        barangay: barangay,
+        title: resubmitted
+            ? 'Household sent again for verification'
+            : 'New household to verify',
+        body: resubmitted
+            ? '$name (Barangay $barangay) was updated and is waiting for '
+                  'your verification again.'
+            : '$name was added in Barangay $barangay and is waiting for '
+                  'your verification.',
+        resourceType: 'household',
+        resourceId: householdDocId,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _notifyChapelOfMember({
+    required String memberId,
+    required String memberName,
+    required String familyName,
+    required String barangay,
+    bool resubmitted = false,
+  }) async {
+    final family = familyName.trim().isEmpty
+        ? 'a household'
+        : 'the ${familyName.trim()} household';
+    try {
+      await NotificationsRepository().notifyChapelPresidents(
+        barangay: barangay,
+        title: resubmitted
+            ? 'Household member sent again for verification'
+            : 'New household member to verify',
+        body: resubmitted
+            ? '$memberName ($family, Barangay $barangay) was updated and is '
+                  'waiting for your verification again.'
+            : '$memberName was added to $family in Barangay $barangay and is '
+                  'waiting for your verification.',
+        resourceType: 'household_member',
+        resourceId: memberId,
+      );
+    } catch (_) {}
+  }
+
+  /// Live pending households in [barangays] (one query per barangay, as the
+  /// Chapel President may only read their own barangays).
+  Stream<List<Household>> watchPendingHouseholds(List<String> barangays) {
+    return _mergeQueries([
+      for (final b in barangays)
+        _firestore
+            .collection('households')
+            .where('barangay', isEqualTo: b)
+            .where(
+              VerificationStatus.field,
+              isEqualTo: VerificationStatus.pending,
+            ),
+    ], _householdFromFirestore).map(
+      (list) => list.where((h) => !h.isArchived).toList(),
+    );
+  }
+
+  /// Live pending members in [barangays].
+  Stream<List<HouseholdMember>> watchPendingMembers(List<String> barangays) {
+    return _mergeQueries([
+      for (final b in barangays)
+        _firestore
+            .collection('household_members')
+            .where('barangay', isEqualTo: b)
+            .where(
+              VerificationStatus.field,
+              isEqualTo: VerificationStatus.pending,
+            ),
+    ], _memberFromFirestore).map(
+      (list) => list.where((m) => m.isActive).toList(),
+    );
+  }
+
+  Stream<List<T>> _mergeQueries<T>(
+    List<Query<Map<String, dynamic>>> queries,
+    T Function(DocumentSnapshot) map,
+  ) {
+    if (queries.isEmpty) return Stream.value(<T>[]);
+    late final StreamController<List<T>> controller;
+    final latest = List<List<T>?>.filled(queries.length, null);
+    final subs = <StreamSubscription>[];
+    controller = StreamController<List<T>>(
+      onListen: () {
+        for (var i = 0; i < queries.length; i++) {
+          subs.add(
+            queries[i].snapshots().listen((snap) {
+              latest[i] = snap.docs.map(map).toList();
+              if (latest.every((l) => l != null)) {
+                controller.add([for (final l in latest) ...l!]);
+              }
+            }, onError: controller.addError),
+          );
+        }
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return controller.stream;
+  }
+
+  Map<String, dynamic> _decision(String status, String? note) => {
+    VerificationStatus.field: status,
+    VerificationStatus.noteField: (note ?? '').trim().isEmpty
+        ? FieldValue.delete()
+        : note!.trim(),
+    VerificationStatus.byField: _requireUid(),
+    VerificationStatus.atField: FieldValue.serverTimestamp(),
+  };
+
+  /// Verifies [household] together with its pending [members].
+  Future<void> verifyHousehold(
+    Household household,
+    List<HouseholdMember> members,
+  ) async {
+    final batch = _firestore.batch();
+    batch.update(
+      _firestore.collection('households').doc(household.id),
+      _decision(VerificationStatus.verified, null),
+    );
+    for (final m in members) {
+      batch.update(
+        _firestore.collection('household_members').doc(m.id),
+        _decision(VerificationStatus.verified, null),
+      );
+    }
+    await batch.commit();
+    final extra = members.isEmpty
+        ? ''
+        : ' together with ${members.length} '
+              'member${members.length == 1 ? '' : 's'}';
+    await _notifyOwner(
+      collection: 'households',
+      docId: household.id,
+      title: 'Household verified',
+      body:
+          'The Chapel President verified your household '
+          '"${household.familyName}"$extra. It is now part of the parish list.',
+      route: '/user/households/${household.id}',
+    );
+  }
+
+  /// Returns [household] to whoever added it, with the [reason].
+  Future<void> returnHousehold(Household household, String reason) async {
+    await _firestore
+        .collection('households')
+        .doc(household.id)
+        .update(_decision(VerificationStatus.returned, reason));
+    await _notifyOwner(
+      collection: 'households',
+      docId: household.id,
+      title: 'Household returned',
+      body:
+          'The Chapel President returned your household '
+          '"${household.familyName}": ${reason.trim()} '
+          'Please update it to send it again.',
+      route: '/user/households/${household.id}',
+    );
+  }
+
+  Future<void> verifyMember(HouseholdMember member) async {
+    await _firestore
+        .collection('household_members')
+        .doc(member.id)
+        .update(_decision(VerificationStatus.verified, null));
+    await _notifyOwner(
+      collection: 'household_members',
+      docId: member.id,
+      title: 'Household member verified',
+      body:
+          'The Chapel President verified ${member.fullName}. They are now '
+          'part of your household in the parish list.',
+      route: '/user/households/${member.householdId}',
+    );
+  }
+
+  Future<void> returnMember(HouseholdMember member, String reason) async {
+    await _firestore
+        .collection('household_members')
+        .doc(member.id)
+        .update(_decision(VerificationStatus.returned, reason));
+    await _notifyOwner(
+      collection: 'household_members',
+      docId: member.id,
+      title: 'Household member returned',
+      body:
+          'The Chapel President returned ${member.fullName}: '
+          '${reason.trim()} Please update the member to send it again.',
+      route: '/user/households/${member.householdId}',
+    );
+  }
+
+  Future<void> _notifyOwner({
+    required String collection,
+    required String docId,
+    required String title,
+    required String body,
+    required String route,
+  }) async {
+    try {
+      final snap = await _firestore.collection(collection).doc(docId).get();
+      final data = snap.data() ?? const {};
+      final owner = (data['created_by'] ?? data['userId'] ?? '').toString();
+      if (owner.isEmpty) return;
+      await NotificationsRepository().notifyUser(
+        userId: owner,
+        title: title,
+        body: body,
+        type: 'household_verification_result',
+        route: route,
+        resourceId: docId,
+      );
+    } catch (_) {}
   }
 
   // ==================== STREAMS ====================
@@ -1156,13 +1521,19 @@ class HouseholdRepository {
   }
 
   /// Alias for addHouseholdMember
-  Future<HouseholdMember> addMember(HouseholdMember member) async {
-    return addHouseholdMember(member);
+  Future<HouseholdMember> addMember(
+    HouseholdMember member, {
+    bool officeEntry = false,
+  }) async {
+    return addHouseholdMember(member, officeEntry: officeEntry);
   }
 
   /// Alias for updateHouseholdMember
-  Future<void> updateMember(HouseholdMember member) async {
-    return updateHouseholdMember(member);
+  Future<void> updateMember(
+    HouseholdMember member, {
+    bool officeEntry = false,
+  }) async {
+    return updateHouseholdMember(member, officeEntry: officeEntry);
   }
 
   /// Alias for removeHouseholdMember (soft delete)
@@ -1274,14 +1645,20 @@ class HouseholdRepository {
       bool linked(Map<String, dynamic> m, String key) =>
           (m[key] ?? '').toString().trim().isNotEmpty;
 
+      // Only members the Chapel President verified count (office view).
+      final verified = membersSnap.docs.where(
+        (d) =>
+            VerificationStatus.parse(d.data()[VerificationStatus.field]) ==
+            VerificationStatus.verified,
+      );
       var baptized = 0, confirmed = 0, married = 0;
-      for (final doc in membersSnap.docs) {
+      for (final doc in verified) {
         final m = doc.data();
         if (linked(m, 'baptismRecordId')) baptized++;
         if (linked(m, 'confirmationRecordId')) confirmed++;
         if (linked(m, 'marriageRecordId')) married++;
       }
-      final total = membersSnap.docs.length;
+      final total = verified.length;
 
       return {
         'householdId': householdId,

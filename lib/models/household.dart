@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../utils/verification.dart';
+
 /// Represents a household in the parish
 class Household {
   final String id;
@@ -19,6 +21,12 @@ class Household {
   final String? notes;
   final Map<String, dynamic> metadata;
 
+  /// [VerificationStatus] value; records without one count as verified.
+  final String verificationStatus;
+  final String? verificationNote;
+
+  bool get isVerified => verificationStatus == VerificationStatus.verified;
+
   Household({
     required this.id,
     required this.householdId,
@@ -36,6 +44,8 @@ class Household {
     this.isArchived = false,
     this.notes,
     this.metadata = const {},
+    this.verificationStatus = VerificationStatus.verified,
+    this.verificationNote,
   });
 
   factory Household.fromFirestore(DocumentSnapshot doc) {
@@ -58,6 +68,10 @@ class Household {
       isArchived: data['isArchived'] ?? false,
       notes: data['notes'],
       metadata: data['metadata'] ?? {},
+      verificationStatus: VerificationStatus.parse(
+        data[VerificationStatus.field],
+      ),
+      verificationNote: data[VerificationStatus.noteField] as String?,
     );
   }
 
@@ -98,6 +112,8 @@ class Household {
     bool? isArchived,
     String? notes,
     Map<String, dynamic>? metadata,
+    String? verificationStatus,
+    String? verificationNote,
   }) {
     return Household(
       id: id ?? this.id,
@@ -116,6 +132,8 @@ class Household {
       isArchived: isArchived ?? this.isArchived,
       notes: notes ?? this.notes,
       metadata: metadata ?? this.metadata,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      verificationNote: verificationNote ?? this.verificationNote,
     );
   }
 }
@@ -149,6 +167,12 @@ class HouseholdMember {
 
   final Map<String, dynamic> metadata;
 
+  /// [VerificationStatus] value; records without one count as verified.
+  final String verificationStatus;
+  final String? verificationNote;
+
+  bool get isVerified => verificationStatus == VerificationStatus.verified;
+
   HouseholdMember({
     required this.id,
     required this.householdId,
@@ -173,6 +197,8 @@ class HouseholdMember {
     this.marriageRecordId,
     this.deathRecordId,
     this.metadata = const {},
+    this.verificationStatus = VerificationStatus.verified,
+    this.verificationNote,
   });
 
   factory HouseholdMember.fromFirestore(DocumentSnapshot doc) {
@@ -201,6 +227,10 @@ class HouseholdMember {
       marriageRecordId: data['marriageRecordId'],
       deathRecordId: data['deathRecordId'],
       metadata: data['metadata'] ?? {},
+      verificationStatus: VerificationStatus.parse(
+        data[VerificationStatus.field],
+      ),
+      verificationNote: data[VerificationStatus.noteField] as String?,
     );
   }
 
@@ -285,6 +315,8 @@ class HouseholdMember {
     String? marriageRecordId,
     String? deathRecordId,
     Map<String, dynamic>? metadata,
+    String? verificationStatus,
+    String? verificationNote,
   }) {
     return HouseholdMember(
       id: id ?? this.id,
@@ -310,6 +342,8 @@ class HouseholdMember {
       marriageRecordId: marriageRecordId ?? this.marriageRecordId,
       deathRecordId: deathRecordId ?? this.deathRecordId,
       metadata: metadata ?? this.metadata,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      verificationNote: verificationNote ?? this.verificationNote,
     );
   }
 

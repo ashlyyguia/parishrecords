@@ -39,7 +39,9 @@ class UserRequestDetailScreen extends ConsumerWidget {
         data: (row) {
           final type = (row['request_type'] ?? 'certificate').toString();
           final status = (row['status'] ?? 'pending').toString();
-          final statusLabel = UserRequestsRepository.statusLabel(status);
+          final statusLabel =
+              RequestsRepository.chapelStatusLabel(row) ??
+              UserRequestsRepository.statusLabel(status);
           final requestedAt =
               (row['requested_at_display'] ?? row['requested_at'] ?? '')
                   .toString();
@@ -56,11 +58,13 @@ class UserRequestDetailScreen extends ConsumerWidget {
                   '')
               .toString();
           final submittedBy = (row['submitted_by_name'] ?? '').toString();
-          final statusMessage = _statusGuidance(
-            status: status,
-            typeLabel: typeLabel,
-            requesterName: personName,
-          );
+          final statusMessage =
+              RequestsRepository.chapelStatusHint(row) ??
+              _statusGuidance(
+                status: status,
+                typeLabel: typeLabel,
+                requesterName: personName,
+              );
 
           return ListView(
             padding: const EdgeInsets.all(16),

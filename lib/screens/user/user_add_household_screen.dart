@@ -83,7 +83,12 @@ class _UserAddHouseholdScreenState
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Household registered successfully!')),
+          const SnackBar(
+            content: Text(
+              'Household registered. It was sent to your Chapel '
+              'President for verification.',
+            ),
+          ),
         );
         context.pop();
       }

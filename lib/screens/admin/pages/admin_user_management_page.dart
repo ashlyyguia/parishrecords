@@ -17,6 +17,7 @@ import '../../../widgets/page_header.dart';
 import '../../../widgets/record_date_range_filters.dart';
 import '../../../services/users_repository.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../providers/household_provider.dart';
 import '../../../config/backend.dart';
 import '../admin_design_system.dart';
 
@@ -43,6 +44,7 @@ class _AdminUserManagementPageState
     ('admin', 'Admin'),
     ('staff', 'Staff'),
     ('finance', 'Finance'),
+    ('chapel_president', 'Chapel President'),
     ('parishioner', 'Parishioner'),
   ];
 
@@ -303,6 +305,9 @@ class _AdminUserManagementPageState
             .update({
               'displayName': result['displayName'],
               'role': result['role'],
+              'assigned_barangays': result['role'] == 'chapel_president'
+                  ? result['assignedBarangays']
+                  : FieldValue.delete(),
               'updatedAt': FieldValue.serverTimestamp(),
             });
 
@@ -418,6 +423,7 @@ class _AdminUserManagementPageState
     final nameCtrl = TextEditingController();
     final passwordCtrl = TextEditingController();
     String selectedRole = 'staff';
+    final assigned = <String>{};
     bool saving = false;
 
     await showDialog<void>(
@@ -445,6 +451,16 @@ class _AdminUserManagementPageState
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Please enter a valid email address'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+                return;
+              }
+
+              if (selectedRole == 'chapel_president' && assigned.length != 1) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Choose the barangay for this Chapel President'),
                     backgroundColor: Colors.red,
                   ),
                 );
@@ -481,6 +497,8 @@ class _AdminUserManagementPageState
                     'displayName': name,
                     'password': password,
                     'role': selectedRole,
+                    if (selectedRole == 'chapel_president')
+                      'assignedBarangays': assigned.toList()..sort(),
                   }),
                 )
                     .timeout(const Duration(seconds: 30));
@@ -569,6 +587,10 @@ class _AdminUserManagementPageState
                           child: Text('Finance'),
                         ),
                         DropdownMenuItem(
+                          value: 'chapel_president',
+                          child: Text('Chapel President'),
+                        ),
+                        DropdownMenuItem(
                           value: 'parishioner',
                           child: Text('Parishioner'),
                         ),
@@ -581,6 +603,17 @@ class _AdminUserManagementPageState
                               }
                             },
                     ),
+                    if (selectedRole == 'chapel_president') ...[
+                      const SizedBox(height: 16),
+                      _BarangayAssignment(
+                        selected: assigned,
+                        enabled: !saving,
+                        onChanged: (b, on) => setS(() {
+                          assigned.clear();
+                          if (on) assigned.add(b);
+                        }),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -735,6 +768,7 @@ class _UsersStatsGrid extends StatelessWidget {
     var admins = 0;
     var staff = 0;
     var finance = 0;
+    var chapel = 0;
     var parishioners = 0;
     var disabled = 0;
 
@@ -748,6 +782,8 @@ class _UsersStatsGrid extends StatelessWidget {
           staff++;
         case 'finance':
           finance++;
+        case 'chapel_president':
+          chapel++;
         default:
           parishioners++;
       }
@@ -758,6 +794,7 @@ class _UsersStatsGrid extends StatelessWidget {
       _StatData('Admins', '$admins', Colors.red.shade400),
       _StatData('Staff', '$staff', Colors.orange.shade700),
       _StatData('Finance', '$finance', Colors.green.shade600),
+      _StatData('Chapel Pres.', '$chapel', Colors.teal.shade600),
       _StatData('Parish', '$parishioners', Colors.purple.shade400),
       _StatData('Disabled', '$disabled', Colors.grey.shade600),
     ];
@@ -765,7 +802,7 @@ class _UsersStatsGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
-        final cols = w > 900 ? 6 : (w > 520 ? 3 : 2);
+        final cols = w > 900 ? 7 : (w > 520 ? 4 : 2);
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -870,6 +907,8 @@ class _UsersDataTable extends StatelessWidget {
         return Colors.orange.shade700;
       case 'finance':
         return Colors.green.shade600;
+      case 'chapel_president':
+        return Colors.teal.shade600;
       default:
         return Colors.purple.shade400;
     }
@@ -993,7 +1032,7 @@ class _UsersDataTable extends StatelessWidget {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              role.toUpperCase(),
+                              role.replaceAll('_', ' ').toUpperCase(),
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
@@ -1078,6 +1117,7 @@ class _EditUserDialog extends StatefulWidget {
 class _EditUserDialogState extends State<_EditUserDialog> {
   late final TextEditingController _nameCtrl;
   late String _role;
+  late final Set<String> _assigned;
 
   @override
   void initState() {
@@ -1089,6 +1129,10 @@ class _EditUserDialogState extends State<_EditUserDialog> {
           '',
     );
     _role = widget.data['role']?.toString() ?? 'parishioner';
+    final raw = widget.data['assigned_barangays'];
+    _assigned = {
+      if (raw is List) ...raw.map((e) => e.toString()).where((e) => e.isNotEmpty),
+    };
   }
 
   @override
@@ -1120,10 +1164,26 @@ class _EditUserDialogState extends State<_EditUserDialog> {
                 ),
                 DropdownMenuItem(value: 'staff', child: Text('Staff')),
                 DropdownMenuItem(value: 'finance', child: Text('Finance')),
+                DropdownMenuItem(
+                  value: 'chapel_president',
+                  child: Text('Chapel President'),
+                ),
                 DropdownMenuItem(value: 'admin', child: Text('Admin')),
               ],
               onChanged: (v) => setState(() => _role = v!),
             ),
+            if (_role == 'chapel_president') ...[
+              const SizedBox(height: 16),
+              _BarangayAssignment(
+                selected: _assigned,
+                userId: (widget.data['uid'] ?? widget.data['id'] ?? '')
+                    .toString(),
+                onChanged: (b, on) => setState(() {
+                  _assigned.clear();
+                  if (on) _assigned.add(b);
+                }),
+              ),
+            ],
           ],
         ),
       ),
@@ -1134,14 +1194,137 @@ class _EditUserDialogState extends State<_EditUserDialog> {
         ),
         FilledButton(
           onPressed: () {
+            if (_role == 'chapel_president' && _assigned.length != 1) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Choose the barangay for this Chapel President',
+                  ),
+                ),
+              );
+              return;
+            }
             Navigator.pop(context, {
               'displayName': _nameCtrl.text.trim(),
               'role': _role,
+              'assignedBarangays': _assigned.toList()..sort(),
             });
           },
           child: const Text('Save'),
         ),
       ],
+    );
+  }
+}
+
+/// The one barangay a Chapel President covers. Each barangay has exactly
+/// one Chapel President, so barangays another Chapel President already has
+/// can't be picked.
+class _BarangayAssignment extends ConsumerStatefulWidget {
+  const _BarangayAssignment({
+    required this.selected,
+    required this.onChanged,
+    this.enabled = true,
+    this.userId = '',
+  });
+
+  final Set<String> selected;
+  final void Function(String barangay, bool selected) onChanged;
+  final bool enabled;
+
+  /// The Chapel President being edited (their own barangay stays pickable).
+  final String userId;
+
+  @override
+  ConsumerState<_BarangayAssignment> createState() =>
+      _BarangayAssignmentState();
+}
+
+class _BarangayAssignmentState extends ConsumerState<_BarangayAssignment> {
+  /// Barangay -> name of the Chapel President who already covers it.
+  late final Future<Map<String, String>> _taken = _loadTaken();
+
+  Future<Map<String, String>> _loadTaken() async {
+    final snap = await FirebaseFirestore.instance
+        .collection('users')
+        .where('role', isEqualTo: 'chapel_president')
+        .get();
+    final taken = <String, String>{};
+    for (final d in snap.docs) {
+      if (d.id == widget.userId) continue;
+      final data = d.data();
+      final name = (data['displayName'] ?? data['email'] ?? 'another user')
+          .toString();
+      final raw = data['assigned_barangays'];
+      if (raw is List) {
+        for (final b in raw) {
+          taken[b.toString()] = name;
+        }
+      }
+    }
+    return taken;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = ref.watch(barangayListProvider).value ?? const <String>[];
+    // Keep an assignment that was removed from the list visible.
+    final options = {...list, ...widget.selected}.toList()..sort();
+    return FutureBuilder<Map<String, String>>(
+      future: _taken,
+      builder: (context, snap) {
+        final taken = snap.data ?? const <String, String>{};
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Barangay *',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'New households, members and certificate requests in this '
+              'barangay go to this Chapel President. Each barangay has one '
+              'Chapel President.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            if (snap.connectionState != ConnectionState.done)
+              const LinearProgressIndicator()
+            else if (options.isEmpty)
+              const Text(
+                'No barangays yet. Add them under Settings > Barangays first.',
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final b in options)
+                    Tooltip(
+                      message: taken.containsKey(b)
+                          ? 'Already assigned to ${taken[b]}'
+                          : '',
+                      child: ChoiceChip(
+                        label: Text(b),
+                        selected: widget.selected.contains(b),
+                        onSelected: widget.enabled && !taken.containsKey(b)
+                            ? (on) => widget.onChanged(b, on)
+                            : null,
+                      ),
+                    ),
+                ],
+              ),
+            if (taken.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Greyed-out barangays already have a Chapel President.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

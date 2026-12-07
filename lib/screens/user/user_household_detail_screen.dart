@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../models/household.dart';
 import '../../../providers/household_provider.dart';
 import '../../../widgets/app_empty_state.dart';
+import '../../widgets/verification_status_notice.dart';
 
 /// User Household Details Screen - displays complete household information
 class UserHouseholdDetailScreen extends ConsumerStatefulWidget {
@@ -257,6 +258,13 @@ class _UserHouseholdDetailScreenState
                 ),
               ],
             ),
+            if (!household.isVerified) ...[
+              const SizedBox(height: 12),
+              VerificationStatusNotice(
+                status: household.verificationStatus,
+                note: household.verificationNote,
+              ),
+            ],
             const SizedBox(height: 12),
             Wrap(
               spacing: 12,
@@ -563,6 +571,13 @@ class _MemberTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      if (!member.isVerified) ...[
+                        const SizedBox(height: 4),
+                        VerificationStatusNotice(
+                          status: member.verificationStatus,
+                          compact: true,
+                        ),
+                      ],
                     ],
                   ),
                 ),

@@ -44,7 +44,7 @@ class _StaffOcrSacramentMatchPageState
 
     final householdAsync = ref.watch(householdProvider(widget.householdId));
     final membersAsync = ref.watch(
-      householdMembersStreamProvider(widget.householdId),
+      verifiedHouseholdMembersStreamProvider(widget.householdId),
     );
 
     return Scaffold(

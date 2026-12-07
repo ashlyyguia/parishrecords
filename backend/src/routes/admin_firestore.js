@@ -702,6 +702,29 @@ router.get('/analytics', async (_req, res) => {
       }
     }
 
+    // Records without a verification_status predate Chapel President
+    // verification and count as verified.
+    async function getVerifiedCount(collectionName) {
+      const [all, pending, returned] = await Promise.all([
+        getCount(collectionName, null),
+        getCount(collectionName, (q) => q.where('verification_status', '==', 'pending')),
+        getCount(collectionName, (q) => q.where('verification_status', '==', 'returned')),
+      ]);
+      return Math.max(0, all - pending - returned);
+    }
+
+    // Pending requests the parish office can act on: not those still waiting
+    // for (or returned by) the Chapel President.
+    async function getOfficePendingRequests() {
+      const pending = (q) => q.where('status', '==', 'pending');
+      const [all, chapelPending, chapelReturned] = await Promise.all([
+        getCount('requests', pending),
+        getCount('requests', (q) => pending(q).where('chapel_status', '==', 'pending')),
+        getCount('requests', (q) => pending(q).where('chapel_status', '==', 'returned')),
+      ]);
+      return Math.max(0, all - chapelPending - chapelReturned);
+    }
+
     const [
       households,
       members,
@@ -710,10 +733,10 @@ router.get('/analytics', async (_req, res) => {
       donations,
       ocrPending,
     ] = await Promise.all([
-      getCount('households', null),
-      getCount('household_members', null),
+      getVerifiedCount('households'),
+      getVerifiedCount('household_members'),
       getCount('sacrament_records', null),
-      getCount('requests', q => q.where('status', '==', 'pending')),
+      getOfficePendingRequests(),
       getCount('donations', null),
       getCount('ocr_jobs', q => q.where('status', '==', 'pending')),
     ]);
@@ -752,8 +775,16 @@ router.post('/users', async (req, res) => {
       return res.status(400).json({ error: 'Display name is required' });
     }
 
-    if (!['admin', 'staff', 'finance', 'parishioner'].includes(role)) {
+    if (!['admin', 'staff', 'finance', 'parishioner', 'chapel_president'].includes(role)) {
       return res.status(400).json({ error: 'Invalid role' });
+    }
+
+    // Chapel Presidents verify new households in the barangays they cover.
+    const assignedBarangays = Array.isArray(body.assignedBarangays)
+      ? [...new Set(body.assignedBarangays.map((b) => (b || '').toString().trim()).filter(Boolean))]
+      : [];
+    if (role === 'chapel_president' && assignedBarangays.length !== 1) {
+      return res.status(400).json({ error: 'A Chapel President covers exactly one barangay' });
     }
 
     if (!password || password.length < 6) {
@@ -762,6 +793,23 @@ router.post('/users', async (req, res) => {
 
     const admin = getAdmin();
     const db = admin.firestore();
+
+    // One Chapel President per barangay.
+    if (role === 'chapel_president') {
+      const presidents = await db.collection('users')
+        .where('role', '==', 'chapel_president')
+        .get();
+      const holder = presidents.docs.find((d) => {
+        const list = d.data().assigned_barangays;
+        return Array.isArray(list) && list.includes(assignedBarangays[0]);
+      });
+      if (holder) {
+        const other = holder.data();
+        return res.status(409).json({
+          error: `Barangay ${assignedBarangays[0]} already has a Chapel President (${other.displayName || other.email || 'another user'})`,
+        });
+      }
+    }
 
     // Check if user already exists
     try {
@@ -806,6 +854,7 @@ router.post('/users', async (req, res) => {
       createdAt: new Date(),
       createdBy: req.user?.uid || 'admin',
       lastLogin: null,
+      ...(role === 'chapel_president' ? { assigned_barangays: assignedBarangays } : {}),
     });
 
     return res.json({

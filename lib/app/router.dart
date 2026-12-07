@@ -70,6 +70,9 @@ import '../screens/staff/pages/staff_manual_baptism_page.dart';
 import '../screens/staff/pages/staff_manual_marriage_page.dart';
 import '../screens/staff/pages/staff_records_page.dart';
 import '../screens/staff/staff_shell.dart';
+import '../screens/chapel/chapel_shell.dart';
+import '../screens/chapel/pages/chapel_dashboard_page.dart';
+import '../screens/chapel/pages/chapel_pending_page.dart';
 import '../screens/user/user_household_list_screen.dart';
 import '../screens/user/user_add_household_screen.dart';
 import '../screens/user/user_edit_household_screen.dart';
@@ -428,6 +431,34 @@ GoRouter createRouter() {
           ),
           GoRoute(
             path: '/finance/profile',
+            builder: (context, state) => const ProfileScreen(),
+          ),
+        ],
+      ),
+
+      // Chapel President: verifies parishioner-added households.
+      GoRoute(
+        path: '/chapel',
+        redirect: (context, state) => '/chapel/dashboard',
+      ),
+      ShellRoute(
+        builder: (context, state, child) =>
+            _ChapelGate(child: ChapelShell(child: child)),
+        routes: [
+          GoRoute(
+            path: '/chapel/dashboard',
+            builder: (context, state) => const ChapelDashboardPage(),
+          ),
+          GoRoute(
+            path: '/chapel/pending',
+            builder: (context, state) => const ChapelPendingPage(),
+          ),
+          GoRoute(
+            path: '/chapel/notifications',
+            builder: (context, state) => const NotificationsScreen(),
+          ),
+          GoRoute(
+            path: '/chapel/profile',
             builder: (context, state) => const ProfileScreen(),
           ),
         ],
@@ -861,6 +892,31 @@ class _FinanceGateState extends ConsumerState<_FinanceGate> {
   }
 }
 
+/// Lets only Chapel Presidents into /chapel; everyone else goes home.
+class _ChapelGate extends ConsumerWidget {
+  final Widget child;
+  const _ChapelGate({required this.child});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider);
+    if (!auth.initialized) {
+      return const AppLoadingScreen(message: 'Loading...');
+    }
+    if (auth.user == null) {
+      return const LoginScreen();
+    }
+    final role = auth.user!.role.trim().toLowerCase();
+    if (role != 'chapel_president') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go('/dashboard');
+      });
+      return const AppLoadingScreen(message: 'Redirecting...');
+    }
+    return child;
+  }
+}
+
 class _FinanceAccessDenied extends StatelessWidget {
   const _FinanceAccessDenied();
 
@@ -1111,6 +1167,8 @@ class _DashboardRedirectScreen extends ConsumerWidget {
         context.go('/finance/dashboard');
       } else if (role == 'staff') {
         context.go('/staff/dashboard');
+      } else if (role == 'chapel_president') {
+        context.go('/chapel/dashboard');
       } else {
         context.go('/user/dashboard');
       }

@@ -104,7 +104,12 @@ class _UserAddFamilyMemberScreenState
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Family member added successfully')),
+          const SnackBar(
+            content: Text(
+              'Family member added. The parish office sees them once your '
+              'Chapel President verifies them.',
+            ),
+          ),
         );
         await Future.delayed(const Duration(milliseconds: 1200));
         if (mounted) {

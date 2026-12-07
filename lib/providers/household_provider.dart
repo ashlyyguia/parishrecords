@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/household.dart';
 import '../services/barangay_repository.dart';
@@ -21,6 +22,8 @@ final householdsStreamProvider =
             searchQuery: filter.searchQuery,
           )
           .map((list) {
+            // Admin/staff only see households the Chapel President verified.
+            list = list.where((h) => h.isVerified).toList();
             if (filter.from == null && filter.to == null) return list;
             return list
                 .where(
@@ -54,6 +57,46 @@ final householdMembersStreamProvider =
       final repo = ref.watch(householdRepositoryProvider);
       return repo.watchHouseholdMembers(householdId);
     });
+
+/// Members admin/staff may see: the Chapel President verified them.
+final verifiedHouseholdMembersStreamProvider =
+    StreamProvider.family<List<HouseholdMember>, String>((ref, householdId) {
+      final repo = ref.watch(householdRepositoryProvider);
+      return repo
+          .watchHouseholdMembers(householdId)
+          .map((list) => list.where((m) => m.isVerified).toList());
+    });
+
+/// Barangays assigned to the signed-in Chapel President (live).
+final chapelBarangaysProvider = StreamProvider<List<String>>((ref) {
+  final uid = ref.watch(currentUidProvider);
+  if (uid == null || uid.isEmpty) return Stream.value(const []);
+  return FirebaseFirestore.instance.collection('users').doc(uid).snapshots().map(
+    (snap) {
+      final raw = snap.data()?['assigned_barangays'];
+      if (raw is! List) return const <String>[];
+      return raw
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList()
+        ..sort();
+    },
+  );
+});
+
+/// Households waiting for the Chapel President's verification.
+final chapelPendingHouseholdsProvider = StreamProvider<List<Household>>((ref) {
+  final barangays = ref.watch(chapelBarangaysProvider).value ?? const [];
+  return ref.read(householdRepositoryProvider).watchPendingHouseholds(barangays);
+});
+
+/// Household members waiting for the Chapel President's verification.
+final chapelPendingMembersProvider = StreamProvider<List<HouseholdMember>>((
+  ref,
+) {
+  final barangays = ref.watch(chapelBarangaysProvider).value ?? const [];
+  return ref.read(householdRepositoryProvider).watchPendingMembers(barangays);
+});
 
 /// Provider for barangays list
 final barangaysProvider = FutureProvider<List<String>>((ref) async {
@@ -144,7 +187,10 @@ class HouseholdNotifier extends AsyncNotifier<void> {
   Future<Household?> createHousehold(Household household) async {
     state = const AsyncValue.loading();
     try {
-      final created = await _repository.createHousehold(household);
+      final created = await _repository.createHousehold(
+        household,
+        officeEntry: true,
+      );
       state = const AsyncValue.data(null);
       return created;
     } catch (e, st) {
@@ -157,7 +203,7 @@ class HouseholdNotifier extends AsyncNotifier<void> {
   Future<bool> updateHousehold(Household household) async {
     state = const AsyncValue.loading();
     try {
-      await _repository.updateHousehold(household);
+      await _repository.updateHousehold(household, officeEntry: true);
       state = const AsyncValue.data(null);
       return true;
     } catch (e, st) {
@@ -196,7 +242,7 @@ class HouseholdNotifier extends AsyncNotifier<void> {
   Future<HouseholdMember?> addMember(HouseholdMember member) async {
     state = const AsyncValue.loading();
     try {
-      final created = await _repository.addMember(member);
+      final created = await _repository.addMember(member, officeEntry: true);
       state = const AsyncValue.data(null);
       return created;
     } catch (e, st) {
@@ -209,7 +255,7 @@ class HouseholdNotifier extends AsyncNotifier<void> {
   Future<bool> updateMember(HouseholdMember member) async {
     state = const AsyncValue.loading();
     try {
-      await _repository.updateMember(member);
+      await _repository.updateMember(member, officeEntry: true);
       state = const AsyncValue.data(null);
       return true;
     } catch (e, st) {

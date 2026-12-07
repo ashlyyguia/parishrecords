@@ -38,6 +38,39 @@
           userRole(request.auth.uid) == 'finance'
         );
       }
+      // Chapel President: verifies parishioner-added households and members
+      // in the barangays listed on their user doc (assigned_barangays).
+      function isChapelPresident() {
+        return isSignedIn() && (
+          request.auth.token.role == 'chapel_president' ||
+          userRole(request.auth.uid) == 'chapel_president'
+        );
+      }
+      function chapelCovers(barangay) {
+        return isChapelPresident() && barangay is string &&
+          userDoc(request.auth.uid).data.get('assigned_barangays', []).hasAny([barangay]);
+      }
+      // A Chapel President may only record their decision.
+      function onlyVerificationChanged() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['verification_status', 'verification_note', 'verified_by', 'verified_at', 'updatedAt']);
+      }
+      // Parishioners can't verify their own records: at most they send a
+      // returned record back as pending.
+      function ownerKeepsVerification() {
+        return !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['verification_note', 'verified_by', 'verified_at']) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification_status']) ||
+            request.resource.data.verification_status == 'pending');
+      }
+      // New parishioner records start pending (or verified when there is no
+      // barangay, hence no Chapel President to review them).
+      function createsUnverified() {
+        return request.resource.data.get('verification_status', '') == 'pending' ||
+          (request.resource.data.get('verification_status', '') == 'verified' &&
+            request.resource.data.get('barangay', '') == '');
+      }
+
       function isCreator(res) {
         return isSignedIn() && (
           res.data.created_by_uid == request.auth.uid ||
@@ -110,7 +143,7 @@
         allow update: if isSignedIn() && (
           (request.auth.uid == uid &&
             request.resource.data.diff(resource.data).changedKeys().hasOnly(['displayName','photoURL','phone','email','gender','dateOfBirth','civilStatus','address','barangay','householdName','householdContact','linkedHouseholdId','household','privacy_consent','lastLogin','emailVerified','verificationCode','verificationCodeExpiresAt','verificationCodeVerified','inviteToken','fcmTokens','updatedAt']))
-          || (isAdmin() && request.resource.data.diff(resource.data).changedKeys().hasOnly(['role','disabled','displayName','photoURL','phone','address','household','privacy_consent','lastLogin','emailVerified','updatedAt']))
+          || (isAdmin() && request.resource.data.diff(resource.data).changedKeys().hasOnly(['role','disabled','displayName','photoURL','phone','address','household','privacy_consent','lastLogin','emailVerified','updatedAt','assigned_barangays']))
         );
         allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin());
       }
@@ -291,14 +324,24 @@
       match /requests/{requestId} {
         allow get, list: if isSignedIn() && (
           isAdmin() || isStaff() ||
+          chapelCovers(resource.data.barangay) ||
           resource.data.created_by_uid == request.auth.uid
         );
 
+        // Parishioner requests wait for the Chapel President of their
+        // barangay (chapel_status pending) unless they have no barangay.
         allow create: if isSignedIn()
-          && request.resource.data.created_by_uid == request.auth.uid;
+          && request.resource.data.created_by_uid == request.auth.uid
+          && (isStaff() ||
+              request.resource.data.get('chapel_status', '') == 'pending' ||
+              (request.resource.data.get('chapel_status', '') == 'verified' &&
+               request.resource.data.get('barangay', '') == ''));
 
         allow update: if isSignedIn() && (
           isAdmin() || isStaff() ||
+          (chapelCovers(resource.data.barangay) &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['chapel_status', 'chapel_note', 'chapel_verified_by', 'chapel_verified_at'])) ||
           (
             // Owner can only cancel their own request, and only while pending
             resource.data.created_by_uid == request.auth.uid &&
@@ -420,6 +463,29 @@
           (isSignedIn() &&
            request.resource.data.user_id == request.auth.uid &&
            request.resource.data.type == 'system') ||
+          // Parishioner -> Chapel Presidents: their new household/member
+          // is waiting for verification.
+          (isSignedIn() &&
+           request.resource.data.type == 'household_verification' &&
+           request.resource.data.audience == ['chapel_president'] &&
+           request.resource.data.created_by_uid == request.auth.uid &&
+           request.resource.data.resource_id is string &&
+           ((request.resource.data.resource_type == 'household' &&
+             get(/databases/$(db)/documents/households/$(request.resource.data.resource_id)).data.created_by == request.auth.uid) ||
+            (request.resource.data.resource_type == 'household_member' &&
+             get(/databases/$(db)/documents/household_members/$(request.resource.data.resource_id)).data.created_by == request.auth.uid) ||
+            (request.resource.data.resource_type == 'request' &&
+             get(/databases/$(db)/documents/requests/$(request.resource.data.resource_id)).data.created_by_uid == request.auth.uid))) ||
+          // Chapel President -> parish office: a request they verified.
+          (isChapelPresident() &&
+           request.resource.data.type == 'request' &&
+           request.resource.data.audience == ['admin', 'staff'] &&
+           request.resource.data.resource_id is string &&
+           get(/databases/$(db)/documents/requests/$(request.resource.data.resource_id)).data.chapel_status == 'verified') ||
+          // Chapel President -> parishioner: the verification result.
+          (isChapelPresident() &&
+           request.resource.data.type == 'household_verification_result' &&
+           request.resource.data.user_id is string) ||
           (isSignedIn() &&
            request.resource.data.type == 'request' &&
            request.resource.data.audience is list &&
@@ -472,17 +538,25 @@
         // List: Admins/Staff can list all; parishioners can only see their linked household
         allow list: if isSignedIn() && (
           isAdmin() || isStaff() ||
+          chapelCovers(resource.data.barangay) ||
           get(/databases/$(db)/documents/users/$(request.auth.uid)).data.linkedHouseholdId != null
         );
         // Get: Check ownership for individual document access
         allow get: if isSignedIn() && (
           isAdmin() || isStaff() ||
+          chapelCovers(resource.data.barangay) ||
           resource.data.userId == request.auth.uid ||
           resource.data.created_by == request.auth.uid ||
           get(/databases/$(db)/documents/users/$(request.auth.uid)).data.linkedHouseholdId == householdId
         );
-        allow create: if isSignedIn();
-        allow update, delete: if isSignedIn() && (
+        allow create: if isSignedIn() && (isStaff() || createsUnverified());
+        allow update: if isSignedIn() && (
+          isAdmin() || isStaff() ||
+          (chapelCovers(resource.data.barangay) && onlyVerificationChanged()) ||
+          ((resource.data.userId == request.auth.uid ||
+            resource.data.created_by == request.auth.uid) && ownerKeepsVerification())
+        );
+        allow delete: if isSignedIn() && (
           isAdmin() || isStaff() ||
           resource.data.userId == request.auth.uid ||
           resource.data.created_by == request.auth.uid
@@ -493,17 +567,25 @@
         // List: Admins/Staff can list all; parishioners can list if they have a linked household
         allow list: if isSignedIn() && (
           isAdmin() || isStaff() ||
+          chapelCovers(resource.data.barangay) ||
           get(/databases/$(db)/documents/users/$(request.auth.uid)).data.linkedHouseholdId != null
         );
         // Get: Check ownership
         allow get: if isSignedIn() && (
           isAdmin() || isStaff() ||
+          chapelCovers(resource.data.barangay) ||
           resource.data.userId == request.auth.uid ||
           resource.data.created_by == request.auth.uid ||
           get(/databases/$(db)/documents/users/$(request.auth.uid)).data.linkedHouseholdId == resource.data.householdId
         );
-        allow create: if isSignedIn();
-        allow update, delete: if isSignedIn() && (
+        allow create: if isSignedIn() && (isStaff() || createsUnverified());
+        allow update: if isSignedIn() && (
+          isAdmin() || isStaff() ||
+          (chapelCovers(resource.data.barangay) && onlyVerificationChanged()) ||
+          ((resource.data.userId == request.auth.uid ||
+            resource.data.created_by == request.auth.uid) && ownerKeepsVerification())
+        );
+        allow delete: if isSignedIn() && (
           isAdmin() || isStaff() ||
           resource.data.userId == request.auth.uid ||
           resource.data.created_by == request.auth.uid

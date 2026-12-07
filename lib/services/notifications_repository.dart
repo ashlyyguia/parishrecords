@@ -97,6 +97,7 @@ class NotificationsRepository {
     required String uid,
     required String role,
     required bool broadInbox,
+    Set<String> barangays = const {},
   }) {
     final audienceRaw = data['audience'];
     if (audienceRaw is List && audienceRaw.isNotEmpty) {
@@ -104,7 +105,13 @@ class NotificationsRepository {
           .map((e) => e.toString().trim().toLowerCase())
           .where((e) => e.isNotEmpty)
           .toList();
-      return allowed.contains(role);
+      if (!allowed.contains(role)) return false;
+      // Chapel Presidents only hear about their own barangays.
+      final barangay = (data['barangay'] ?? '').toString().trim();
+      if (role == 'chapel_president' && barangay.isNotEmpty) {
+        return barangays.contains(barangay);
+      }
+      return true;
     }
 
     final userId = (data['user_id'] ?? '').toString().trim();
@@ -245,6 +252,46 @@ class NotificationsRepository {
     );
   }
 
+  /// Alerts the Chapel Presidents of [barangay] that a parishioner's
+  /// household ([resourceType] `household`) or member (`household_member`)
+  /// is waiting for their verification.
+  Future<void> notifyChapelPresidents({
+    required String barangay,
+    required String title,
+    required String body,
+    required String resourceType,
+    required String resourceId,
+  }) async {
+    await _db.collection('notifications').add({
+      'title': title,
+      'body': body,
+      'audience': ['chapel_president'],
+      'barangay': barangay,
+      'type': 'household_verification',
+      'resource_type': resourceType,
+      'resource_id': resourceId,
+      'route': '/chapel/pending',
+      'created_at': FieldValue.serverTimestamp(),
+      'created_by_uid': _requireUid(),
+    }).timeout(
+      _timeout,
+      onTimeout: () =>
+          throw TimeoutException('Chapel notification create timed out'),
+    );
+  }
+
+  /// Barangays assigned to the signed-in Chapel President.
+  Future<Set<String>> _assignedBarangays(String uid) async {
+    try {
+      final snap = await _db.collection('users').doc(uid).get();
+      final raw = snap.data()?['assigned_barangays'];
+      if (raw is List) {
+        return raw.map((e) => e.toString().trim()).toSet();
+      }
+    } catch (_) {}
+    return const {};
+  }
+
   Future<void> notifyStaffOnNewRequest({
     required String requestId,
     required String requesterName,
@@ -381,6 +428,9 @@ class NotificationsRepository {
     // Admin, staff, and finance can see role-wide broadcasts in the inbox.
     final broadInbox =
         role == 'admin' || role == 'staff' || role == 'finance';
+    final barangays = role == 'chapel_president'
+        ? await _assignedBarangays(uid)
+        : const <String>{};
 
     final snap = await _db
         .collection('notifications')
@@ -401,6 +451,7 @@ class NotificationsRepository {
                 uid: uid,
                 role: role,
                 broadInbox: broadInbox,
+                barangays: barangays,
               ) &&
               // Parishioners read parish announcements on /user/announcements,
               // so keep them out of the inbox (and the unread badge).

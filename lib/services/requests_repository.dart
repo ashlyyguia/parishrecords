@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:rxdart/rxdart.dart';
 
+import '../utils/verification.dart';
 import 'notifications_repository.dart';
 
 class RequestsRepository {
@@ -70,7 +72,11 @@ class RequestsRepository {
       return val.toString();
     }
 
-    return snap.docs.map((doc) {
+    // Admin/staff only see requests the Chapel President verified (requests
+    // made before Chapel President verification have no chapel_status).
+    return snap.docs
+        .where((doc) => chapelStatus(doc.data()) == VerificationStatus.verified)
+        .map((doc) {
       final d = doc.data();
       return <String, dynamic>{
         'request_id': doc.id,
@@ -109,10 +115,18 @@ class RequestsRepository {
         if (e.value != null && e.value.toString().trim().isNotEmpty)
           e.key: e.value is String ? (e.value as String).trim() : e.value,
     };
+    final barangay = await _requesterBarangay(uid);
+    // The Chapel President of the requester's barangay confirms the
+    // parishioner first; without a barangay there is no one to ask.
+    final chapel = barangay.isEmpty
+        ? VerificationStatus.verified
+        : VerificationStatus.pending;
     final docRef = await _db
         .collection('requests')
         .add({
           'request_type': requestType,
+          'barangay': barangay,
+          chapelStatusField: chapel,
           'requester_name': requesterName,
           'certificate_for_name': requesterName,
           if (submitted.isNotEmpty) 'submitted_by_name': submitted,
@@ -134,11 +148,187 @@ class RequestsRepository {
         );
 
     try {
+      if (chapel == VerificationStatus.pending) {
+        final who = submitted.isNotEmpty ? submitted : requesterName;
+        await _notifications.notifyChapelPresidents(
+          barangay: barangay,
+          title: 'New certificate request to verify',
+          body:
+              '$who requested a ${certificateTypeLabel(requestType)} '
+              'certificate${submitted.isNotEmpty ? ' for $requesterName' : ''}. '
+              'Please confirm they are from Barangay $barangay.',
+          resourceType: 'request',
+          resourceId: docRef.id,
+        );
+      } else {
+        await _notifications.notifyStaffOnNewRequest(
+          requestId: docRef.id,
+          requesterName: requesterName,
+          requestType: requestType,
+          createdByUid: uid,
+        );
+      }
+    } catch (_) {}
+  }
+
+  // ==================== CHAPEL PRESIDENT VERIFICATION ====================
+
+  static const chapelStatusField = 'chapel_status';
+  static const chapelNoteField = 'chapel_note';
+
+  /// The Chapel President's decision on a request ([VerificationStatus]).
+  static String chapelStatus(Map<String, dynamic> request) =>
+      VerificationStatus.parse(request[chapelStatusField]);
+
+  static String chapelNote(Map<String, dynamic> request) =>
+      (request[chapelNoteField] ?? '').toString().trim();
+
+  /// Parishioner-facing status label, taking the Chapel President step
+  /// into account.
+  static String? chapelStatusLabel(Map<String, dynamic> request) {
+    switch (chapelStatus(request)) {
+      case VerificationStatus.pending:
+        return 'Waiting for Chapel President';
+      case VerificationStatus.returned:
+        return 'Returned by Chapel President';
+      default:
+        return null;
+    }
+  }
+
+  static String? chapelStatusHint(Map<String, dynamic> request) {
+    final status = (request['status'] ?? '').toString().toLowerCase();
+    if (status == 'cancelled' || status == 'canceled') return null;
+    switch (chapelStatus(request)) {
+      case VerificationStatus.pending:
+        return 'The Chapel President of your barangay first confirms your '
+            'request. It then goes to the parish office, and you will be '
+            'notified at each step.';
+      case VerificationStatus.returned:
+        final note = chapelNote(request);
+        return 'The Chapel President returned this request'
+            '${note.isEmpty ? '.' : ': $note'} Please contact your Chapel '
+            'President, or submit a new request.';
+      default:
+        return null;
+    }
+  }
+
+  /// The requester's barangay: from their profile, else their household.
+  Future<String> _requesterBarangay(String uid) async {
+    try {
+      final user = await _db.collection('users').doc(uid).get();
+      final data = user.data() ?? const {};
+      final fromProfile = (data['barangay'] ?? '').toString().trim();
+      if (fromProfile.isNotEmpty) return fromProfile;
+      final householdId = (data['linkedHouseholdId'] ?? '').toString();
+      if (householdId.isNotEmpty) {
+        final h = await _db.collection('households').doc(householdId).get();
+        return (h.data()?['barangay'] ?? '').toString().trim();
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  /// Live requests waiting for the Chapel President in [barangays].
+  Stream<List<Map<String, dynamic>>> watchChapelPending(
+    List<String> barangays,
+  ) {
+    if (barangays.isEmpty) return Stream.value(const []);
+    final streams = [
+      for (final b in barangays)
+        _db
+            .collection('requests')
+            .where('barangay', isEqualTo: b)
+            .where(chapelStatusField, isEqualTo: VerificationStatus.pending)
+            .snapshots(),
+    ];
+    return Rx.combineLatestList(streams).map((snaps) {
+      final rows = <Map<String, dynamic>>[
+        for (final snap in snaps)
+          for (final doc in snap.docs)
+            if ((doc.data()['status'] ?? 'pending') == 'pending')
+              {...doc.data(), 'request_id': doc.id},
+      ];
+      DateTime at(Map<String, dynamic> r) {
+        final v = r['requested_at'] ?? r['created_at'];
+        return v is Timestamp ? v.toDate() : DateTime(2100);
+      }
+
+      rows.sort((a, b) => at(a).compareTo(at(b)));
+      return rows;
+    });
+  }
+
+  Map<String, dynamic> _chapelDecision(String status, String? note) => {
+    chapelStatusField: status,
+    chapelNoteField: (note ?? '').trim().isEmpty
+        ? FieldValue.delete()
+        : note!.trim(),
+    'chapel_verified_by': _requireUid(),
+    'chapel_verified_at': FieldValue.serverTimestamp(),
+  };
+
+  /// Chapel President confirms the requester; the parish office then
+  /// sees the request and is notified.
+  Future<void> chapelVerify(Map<String, dynamic> request) async {
+    final id = request['request_id'].toString();
+    await _db
+        .collection('requests')
+        .doc(id)
+        .update(_chapelDecision(VerificationStatus.verified, null));
+    final type = (request['request_type'] ?? '').toString();
+    final name = personOnCertificate(request);
+    try {
       await _notifications.notifyStaffOnNewRequest(
-        requestId: docRef.id,
-        requesterName: requesterName,
-        requestType: requestType,
-        createdByUid: uid,
+        requestId: id,
+        requesterName: name,
+        requestType: type,
+      );
+    } catch (_) {}
+    await _notifyRequesterOfChapel(
+      request,
+      title: 'Request confirmed by your Chapel President',
+      body:
+          'Your Chapel President confirmed your '
+          '${certificateTypeLabel(type)} certificate request. It is now with '
+          'the parish office.',
+    );
+  }
+
+  /// Chapel President returns the request with a [reason].
+  Future<void> chapelReturn(Map<String, dynamic> request, String reason) async {
+    final id = request['request_id'].toString();
+    await _db
+        .collection('requests')
+        .doc(id)
+        .update(_chapelDecision(VerificationStatus.returned, reason));
+    final type = (request['request_type'] ?? '').toString();
+    await _notifyRequesterOfChapel(
+      request,
+      title: 'Request returned by your Chapel President',
+      body:
+          'Your Chapel President returned your ${certificateTypeLabel(type)} '
+          'certificate request: ${reason.trim()}',
+    );
+  }
+
+  Future<void> _notifyRequesterOfChapel(
+    Map<String, dynamic> request, {
+    required String title,
+    required String body,
+  }) async {
+    final owner = (request['created_by_uid'] ?? '').toString();
+    if (owner.isEmpty) return;
+    final id = request['request_id'].toString();
+    try {
+      await _notifications.notifyUser(
+        userId: owner,
+        title: title,
+        body: body,
+        type: 'household_verification_result',
+        route: '/user/requests/$id',
+        resourceId: id,
       );
     } catch (_) {}
   }
