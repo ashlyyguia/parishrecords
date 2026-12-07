@@ -122,156 +122,150 @@ class _AnnouncementCard extends StatelessWidget {
     final hasMarriagePhotos =
         isMarriage && (a.imageUrl != null || a.imageUrl2 != null);
 
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 14),
-          clipBehavior: Clip.antiAlias,
-          color: colorScheme.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          child: InkWell(
-            onTap: onTap,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (hasMarriagePhotos)
-                  _MarriagePhotoBanner(
-                    imageUrl1: a.imageUrl,
-                    imageUrl2: a.imageUrl2,
-                    person1Name: a.person1Name,
-                    person2Name: a.person2Name,
-                    fullWidth: true,
-                  )
-                else if (a.imageUrl != null)
-                  SafeImage(
-                    imageUrl: a.imageUrl!,
-                    height: 160,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                  ),
+    // Full width so the cards line up with the page header above.
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 14),
+      clipBehavior: Clip.antiAlias,
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (hasMarriagePhotos)
+              _MarriagePhotoBanner(
+                imageUrl1: a.imageUrl,
+                imageUrl2: a.imageUrl2,
+                person1Name: a.person1Name,
+                person2Name: a.person2Name,
+                fullWidth: true,
+              )
+            else if (a.imageUrl != null)
+              SafeImage(
+                imageUrl: a.imageUrl!,
+                height: 160,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                alignment: Alignment.topCenter,
+              ),
 
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Type badge + pin
+                  Row(
                     children: [
-                      // Type badge + pin
-                      Row(
-                        children: [
-                          _TypeBadge(type: a.announcementType),
-                          if (a.pinned) ...[
-                            const SizedBox(width: 8),
-                            _badge(
-                              context,
-                              Icons.push_pin,
-                              'Pinned',
-                              colorScheme.primary,
-                            ),
-                          ],
-                          const Spacer(),
-                          Icon(
-                            Icons.chevron_right,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      Text(
-                        a.title,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Description — show up to 3 lines
-                      Text(
-                        a.description,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                      _TypeBadge(type: a.announcementType),
+                      if (a.pinned) ...[
+                        const SizedBox(width: 8),
+                        _badge(
+                          context,
+                          Icons.push_pin,
+                          'Pinned',
+                          colorScheme.primary,
                         ),
+                      ],
+                      const Spacer(),
+                      Icon(
+                        Icons.chevron_right,
+                        color: colorScheme.onSurfaceVariant,
                       ),
-                      const SizedBox(height: 10),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
 
-                      // Date & location row
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.calendar_today_outlined,
-                            size: 14,
-                            color: colorScheme.primary,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              dateStr,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: colorScheme.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
-                          ),
-                        ],
+                  Text(
+                    a.title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+
+                  // Description — show up to 3 lines
+                  Text(
+                    a.description,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Date & location row
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.calendar_today_outlined,
+                        size: 14,
+                        color: colorScheme.primary,
                       ),
-                      if (a.location.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.location_on_outlined,
-                              size: 14,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                a.location,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
-                                    ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          dateStr,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: colorScheme.primary,
+                                fontWeight: FontWeight.w600,
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
-
-                      if (isMarriage &&
-                          !hasMarriagePhotos &&
-                          (a.person1Name != null || a.person2Name != null)) ...[
-                        const SizedBox(height: 8),
-                        _MarriageCoupleLine(
-                          person1: a.person1Name,
-                          person2: a.person2Name,
-                        ),
-                      ],
-
-                      // "Tap to read more" hint
-                      const SizedBox(height: 6),
-                      Text(
-                        'Tap to read more',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: colorScheme.primary,
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
+                  if (a.location.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          size: 14,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            a.location,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+
+                  if (isMarriage &&
+                      !hasMarriagePhotos &&
+                      (a.person1Name != null || a.person2Name != null)) ...[
+                    const SizedBox(height: 8),
+                    _MarriageCoupleLine(
+                      person1: a.person1Name,
+                      person2: a.person2Name,
+                    ),
+                  ],
+
+                  // "Tap to read more" hint
+                  const SizedBox(height: 6),
+                  Text(
+                    'Tap to read more',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
