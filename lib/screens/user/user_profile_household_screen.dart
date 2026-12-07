@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // ignore_for_file: curly_braces_in_flow_control_structures
 
 import 'package:flutter/foundation.dart';
@@ -212,7 +214,8 @@ class _UserProfileHouseholdScreenState
         member.confirmationRecordId!.isNotEmpty) {
       linked.add('Confirmation');
     }
-    if (member.marriageRecordId != null && member.marriageRecordId!.isNotEmpty) {
+    if (member.marriageRecordId != null &&
+        member.marriageRecordId!.isNotEmpty) {
       linked.add('Marriage');
     }
     if (member.deathRecordId != null && member.deathRecordId!.isNotEmpty) {
@@ -289,10 +292,9 @@ class _UserProfileHouseholdScreenState
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .primaryContainer
-                            .withValues(alpha: 0.35),
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.primaryContainer.withValues(alpha: 0.35),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Row(
@@ -515,7 +517,34 @@ class _UserProfileHouseholdScreenState
       },
     );
 
-    if (saved == null) return;
+    if (saved == null || !mounted) return;
+
+    // The dialog is already closed; show that the save is still running.
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(minutes: 1),
+        content: Row(
+          children: [
+            const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Text(
+              index == null
+                  ? 'Saving member and checking parish records...'
+                  : 'Saving member...',
+            ),
+          ],
+        ),
+      ),
+    );
 
     // Save to household_members collection via repository
     try {
@@ -523,6 +552,9 @@ class _UserProfileHouseholdScreenState
       HouseholdMember? savedMember;
       if (index == null) {
         savedMember = await repo.addMember(saved);
+        final added = savedMember;
+        // Show the new member right away; the list reload below confirms it.
+        if (mounted) setState(() => _members = [..._members, added]);
 
         if (_linkedHouseholdId != null &&
             _household != null &&
@@ -540,22 +572,30 @@ class _UserProfileHouseholdScreenState
           }
         }
 
-        // Send system notification to the user
+        // Send system notification to the user. Not awaited: the member is
+        // already saved, so don't make the parishioner wait on this too.
         try {
           final uid = FirebaseAuth.instance.currentUser?.uid;
           if (uid != null) {
-            await ref
-                .read(notificationsRepositoryProvider)
-                .createSystemNotification(
-                  title: 'Household Member Added',
-                  body:
-                      '${saved.firstName} ${saved.lastName} has been successfully added to your household.',
-                  userId: uid,
-                  type: 'household',
-                  route: '/user/profile',
-                );
-            // Invalidate notifications provider to update the bell immediately
-            ref.invalidate(notificationsProvider);
+            final notifications = ref.read(notificationsRepositoryProvider);
+            unawaited(
+              notifications
+                  .createSystemNotification(
+                    title: 'Household Member Added',
+                    body:
+                        '${saved.firstName} ${saved.lastName} has been successfully added to your household.',
+                    userId: uid,
+                    type: 'household',
+                    route: '/user/profile',
+                  )
+                  .then((_) {
+                    // Update the bell once the notification exists.
+                    if (mounted) ref.invalidate(notificationsProvider);
+                  })
+                  .catchError((Object e) {
+                    debugPrint('Failed to create notification: $e');
+                  }),
+            );
           }
         } catch (e) {
           debugPrint('Failed to create notification: $e');
@@ -569,9 +609,10 @@ class _UserProfileHouseholdScreenState
       // Refresh members list
       if (_linkedHouseholdId != null) {
         final members = await repo.getHouseholdMembers(_linkedHouseholdId!);
-        setState(() => _members = members);
+        if (mounted) setState(() => _members = members);
       }
 
+      messenger.hideCurrentSnackBar();
       if (mounted) {
         final linkMsg = _linkedSacramentsMessage(savedMember);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -585,6 +626,7 @@ class _UserProfileHouseholdScreenState
         );
       }
     } catch (e) {
+      messenger.hideCurrentSnackBar();
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -619,12 +661,15 @@ class _UserProfileHouseholdScreenState
               final avatarColor = _ProfileUi.avatarColor(name);
 
               return Padding(
-                padding: EdgeInsets.only(bottom: i < _members.length - 1 ? 8 : 0),
+                padding: EdgeInsets.only(
+                  bottom: i < _members.length - 1 ? 8 : 0,
+                ),
                 child: _MemberTile(
                   name: name,
-                  subtitle: [relationship, birthDate]
-                      .where((s) => s.isNotEmpty)
-                      .join(' · '),
+                  subtitle: [
+                    relationship,
+                    birthDate,
+                  ].where((s) => s.isNotEmpty).join(' · '),
                   avatarColor: avatarColor,
                   onSacraments: () => _openParishRecords(member),
                   onEdit: () => _openMemberDialog(initial: member, index: i),
@@ -761,8 +806,8 @@ class _UserProfileHouseholdScreenState
             _householdNameCtrl.text = (m['householdName'] ?? '').toString();
             _addressCtrl.text = (m['address'] ?? '').toString();
             _barangayCtrl.text = (m['barangay'] ?? '').toString();
-            _householdContactCtrl.text =
-                (m['householdContact'] ?? '').toString();
+            _householdContactCtrl.text = (m['householdContact'] ?? '')
+                .toString();
             _consent = (m['privacy_consent'] == true);
             _loadLinkedHousehold().then((_) {
               if (mounted) setState(() {});
@@ -856,8 +901,7 @@ class _UserProfileHouseholdScreenState
                                       value: _civilStatus,
                                       decoration: const InputDecoration(
                                         labelText: 'Civil status',
-                                        prefixIcon:
-                                            Icon(Icons.favorite_border),
+                                        prefixIcon: Icon(Icons.favorite_border),
                                       ),
                                       items: const [
                                         DropdownMenuItem(
@@ -953,8 +997,7 @@ class _UserProfileHouseholdScreenState
                                       controller: _barangayCtrl,
                                       decoration: const InputDecoration(
                                         labelText: 'Barangay',
-                                        prefixIcon:
-                                            Icon(Icons.map_outlined),
+                                        prefixIcon: Icon(Icons.map_outlined),
                                       ),
                                     ),
                                   ),
@@ -1023,10 +1066,7 @@ class _UserProfileHouseholdScreenState
                 Text(
                   e.toString(),
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: cs.onSurfaceVariant,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
                 ),
                 const SizedBox(height: 20),
                 FilledButton.icon(
@@ -1089,10 +1129,7 @@ class _ProfileHeroHeader extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            cs.primary.withValues(alpha: 0.92),
-            AppColors.primaryLight,
-          ],
+          colors: [cs.primary.withValues(alpha: 0.92), AppColors.primaryLight],
         ),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
@@ -1143,7 +1180,10 @@ class _ProfileHeroHeader extends StatelessWidget {
                     ),
                     IconButton(
                       onPressed: onRefresh,
-                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                      ),
                       tooltip: 'Refresh',
                       visualDensity: VisualDensity.compact,
                     ),
@@ -1175,10 +1215,7 @@ class _ProfileHeroHeader extends StatelessWidget {
                       label: '$memberCount members',
                     ),
                     if (householdName.isNotEmpty)
-                      _HeroChip(
-                        icon: Icons.home_rounded,
-                        label: householdName,
-                      ),
+                      _HeroChip(icon: Icons.home_rounded, label: householdName),
                   ],
                 ),
               ],
@@ -1294,10 +1331,7 @@ class _ProfileSectionCard extends StatelessWidget {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: child,
-          ),
+          Padding(padding: const EdgeInsets.all(16), child: child),
         ],
       ),
     );
@@ -1317,7 +1351,9 @@ class _DatePickerField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = value != null ? DateFormat.yMMMd().format(value!) : 'Select date';
+    final text = value != null
+        ? DateFormat.yMMMd().format(value!)
+        : 'Select date';
 
     return InkWell(
       onTap: onPick,
@@ -1351,7 +1387,11 @@ class _ProfileEmptyHint extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 20),
       child: Column(
         children: [
-          Icon(icon, size: 40, color: cs.onSurfaceVariant.withValues(alpha: 0.4)),
+          Icon(
+            icon,
+            size: 40,
+            color: cs.onSurfaceVariant.withValues(alpha: 0.4),
+          ),
           const SizedBox(height: 8),
           Text(
             message,
@@ -1429,7 +1469,11 @@ class _MemberTile extends StatelessWidget {
           IconButton(
             tooltip: 'Sacraments',
             onPressed: onSacraments,
-            icon: Icon(Icons.church_outlined, color: Colors.purple.shade400, size: 20),
+            icon: Icon(
+              Icons.church_outlined,
+              color: Colors.purple.shade400,
+              size: 20,
+            ),
             visualDensity: VisualDensity.compact,
           ),
           IconButton(

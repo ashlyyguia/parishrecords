@@ -93,13 +93,21 @@ class HouseholdRepository {
     final first = map['firstName']?.toString().trim() ?? '';
     final middle = map['middleName']?.toString().trim() ?? '';
     final last = map['lastName']?.toString().trim() ?? '';
-    final combined = [first, middle, last]
-        .where((p) => p.isNotEmpty)
-        .join(' ')
-        .trim();
+    final combined = [
+      first,
+      middle,
+      last,
+    ].where((p) => p.isNotEmpty).join(' ').trim();
     if (combined.isNotEmpty) out.add(combined);
 
-    for (final key in ['child', 'confirmand', 'groom', 'bride', 'deceased', 'person']) {
+    for (final key in [
+      'child',
+      'confirmand',
+      'groom',
+      'bride',
+      'deceased',
+      'person',
+    ]) {
       final nested = map[key];
       if (nested is Map<String, dynamic>) {
         _collectNamesFromMap(nested, out);
@@ -279,19 +287,31 @@ class HouseholdRepository {
       String typedCollection,
       String legacyType,
     ) async {
-      final typed = await findBestMatchForCollection(typedCollection);
-      final legacy = await findBestInLegacyRecords(legacyType);
+      final results = await Future.wait([
+        findBestMatchForCollection(typedCollection),
+        findBestInLegacyRecords(legacyType),
+      ]);
+      final typed = results[0];
+      final legacy = results[1];
       if (typed == null) return legacy;
       if (legacy == null) return typed;
       return typed.score >= legacy.score ? typed : legacy;
     }
 
-    final baptismMatch = await bestForSacrament('baptism_records', 'baptism');
-    final confirmationMatch =
-        await bestForSacrament('confirmation_records', 'confirmation');
-    final marriageMatch = await bestForSacrament('marriage_records', 'marriage');
-    final funeralTyped = await bestForSacrament('funeral_records', 'funeral');
-    final funeralDeath = await findBestInLegacyRecords('death');
+    // All register lookups at once: run one after another they were nine
+    // sequential round-trips, which made saving a member feel stuck.
+    final matches = await Future.wait([
+      bestForSacrament('baptism_records', 'baptism'),
+      bestForSacrament('confirmation_records', 'confirmation'),
+      bestForSacrament('marriage_records', 'marriage'),
+      bestForSacrament('funeral_records', 'funeral'),
+      findBestInLegacyRecords('death'),
+    ]);
+    final baptismMatch = matches[0];
+    final confirmationMatch = matches[1];
+    final marriageMatch = matches[2];
+    final funeralTyped = matches[3];
+    final funeralDeath = matches[4];
     _Match? funeralMatch = funeralTyped;
     if (funeralDeath != null) {
       if (funeralMatch == null || funeralDeath.score > funeralMatch.score) {
@@ -317,17 +337,19 @@ class HouseholdRepository {
       updates['deathRecordId'] = funeralMatch.recordId;
     }
 
-    final linkedSacraments = <Map<String, dynamic>>[];
-    Future<void> addSummary(
+    Future<Map<String, dynamic>?> summaryFor(
       String type,
       String collection,
       _Match? match,
     ) async {
-      if (match == null || match.score < minScore) return;
+      if (match == null || match.score < minScore) return null;
       var title = match.matchedName;
       String? dateIso;
       try {
-        final rec = await _firestore.collection(collection).doc(match.recordId).get();
+        final rec = await _firestore
+            .collection(collection)
+            .doc(match.recordId)
+            .get();
         final data = rec.data();
         if (data != null) {
           title = (data['text'] ?? data['name'] ?? title).toString();
@@ -336,20 +358,24 @@ class HouseholdRepository {
           if (dt != null) dateIso = dt.toIso8601String();
         }
       } catch (_) {}
-      linkedSacraments.add({
+      return {
         'type': type,
         'recordId': match.recordId,
         'title': title,
         'date': dateIso,
         'memberName': memberName,
-      });
+      };
     }
 
-    await addSummary('baptism', 'baptism_records', baptismMatch);
-    await addSummary('confirmation', 'confirmation_records', confirmationMatch);
-    await addSummary('marriage', 'marriage_records', marriageMatch);
-    await addSummary('death', 'funeral_records', funeralMatch);
-    updates['linkedSacraments'] = linkedSacraments;
+    final summaries = await Future.wait([
+      summaryFor('baptism', 'baptism_records', baptismMatch),
+      summaryFor('confirmation', 'confirmation_records', confirmationMatch),
+      summaryFor('marriage', 'marriage_records', marriageMatch),
+      summaryFor('death', 'funeral_records', funeralMatch),
+    ]);
+    updates['linkedSacraments'] = summaries
+        .whereType<Map<String, dynamic>>()
+        .toList();
 
     // Always store what we detected, even if not linked (for troubleshooting).
     final autoLinkMeta = <String, dynamic>{
@@ -420,7 +446,11 @@ class HouseholdRepository {
       return best;
     }
 
-    Future<void> scan(String type, String collection, {String? legacyType}) async {
+    Future<void> scan(
+      String type,
+      String collection, {
+      String? legacyType,
+    }) async {
       final found = <SacramentRecordCandidate>[];
       Future<void> fromQuery(Query<Map<String, dynamic>> q, String coll) async {
         try {
@@ -433,14 +463,18 @@ class HouseholdRepository {
             }
             final score = scoreDoc(data);
             if (score <= 0) continue;
-            found.add(SacramentRecordCandidate(
-              type: type,
-              collection: coll,
-              recordId: d.id,
-              name: (data['text'] ?? data['name'] ?? '').toString(),
-              score: score,
-              recordDate: _tryParseIsoDate(data['created_at'] ?? data['createdAt']),
-            ));
+            found.add(
+              SacramentRecordCandidate(
+                type: type,
+                collection: coll,
+                recordId: d.id,
+                name: (data['text'] ?? data['name'] ?? '').toString(),
+                score: score,
+                recordDate: _tryParseIsoDate(
+                  data['created_at'] ?? data['createdAt'],
+                ),
+              ),
+            );
           }
         } catch (_) {}
       }
@@ -457,7 +491,11 @@ class HouseholdRepository {
     }
 
     await scan('baptism', 'baptism_records', legacyType: 'baptism');
-    await scan('confirmation', 'confirmation_records', legacyType: 'confirmation');
+    await scan(
+      'confirmation',
+      'confirmation_records',
+      legacyType: 'confirmation',
+    );
     await scan('marriage', 'marriage_records', legacyType: 'marriage');
     await scan('death', 'funeral_records', legacyType: 'death');
     return out;
@@ -472,7 +510,8 @@ class HouseholdRepository {
   }) async {
     _requireUid();
     final field = _linkFieldByType[record.type];
-    if (field == null) throw ArgumentError('Unknown sacrament type ${record.type}');
+    if (field == null)
+      throw ArgumentError('Unknown sacrament type ${record.type}');
     final ref = _firestore.collection('household_members').doc(memberId);
     final snap = await ref.get();
     final data = snap.data() ?? const <String, dynamic>{};
@@ -548,8 +587,7 @@ class HouseholdRepository {
   static int _countLinkedSacraments(HouseholdMember m) {
     var n = 0;
     if (m.baptismRecordId != null && m.baptismRecordId!.isNotEmpty) n++;
-    if (m.confirmationRecordId != null &&
-        m.confirmationRecordId!.isNotEmpty) {
+    if (m.confirmationRecordId != null && m.confirmationRecordId!.isNotEmpty) {
       n++;
     }
     if (m.marriageRecordId != null && m.marriageRecordId!.isNotEmpty) n++;
@@ -562,8 +600,7 @@ class HouseholdRepository {
     if (m.baptismRecordId != null && m.baptismRecordId!.isNotEmpty) {
       out['baptism'] = m.baptismRecordId!;
     }
-    if (m.confirmationRecordId != null &&
-        m.confirmationRecordId!.isNotEmpty) {
+    if (m.confirmationRecordId != null && m.confirmationRecordId!.isNotEmpty) {
       out['confirmation'] = m.confirmationRecordId!;
     }
     if (m.marriageRecordId != null && m.marriageRecordId!.isNotEmpty) {
@@ -790,9 +827,13 @@ class HouseholdRepository {
     final docRef = await _firestore.collection('household_members').add(data);
     final created = member.copyWith(id: docRef.id, dateAdded: DateTime.now());
 
-    // Best-effort auto-link via Cloud Function (parishioners cannot read records).
+    // Best-effort auto-link. Uses the member we just wrote instead of
+    // re-reading it (autoLinkSacramentRecords reads it twice more).
     try {
-      await autoLinkSacramentRecords(docRef.id);
+      await _autoLinkSacramentRecordsForMember(
+        memberId: docRef.id,
+        member: created,
+      );
     } catch (_) {}
 
     final refreshed = await getHouseholdMember(docRef.id);
@@ -1060,7 +1101,10 @@ class HouseholdRepository {
       'updatedAt': FieldValue.serverTimestamp(),
     };
     if (headName != null && headName.trim().isNotEmpty) {
-      final doc = await _firestore.collection('households').doc(householdId).get();
+      final doc = await _firestore
+          .collection('households')
+          .doc(householdId)
+          .get();
       final meta = Map<String, dynamic>.from(
         (doc.data()?['metadata'] as Map<String, dynamic>?) ?? {},
       );
