@@ -8,7 +8,7 @@ class CertificateFeeRepository {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   static const Duration _timeout = Duration(seconds: 20);
   static const String _settingsDoc = 'certificate_fees';
-  static const Set<String> _metaKeys = {'updated_at', 'reset_at'};
+  static const Set<String> _metaKeys = {'updated_at', 'reset_at', 'history'};
 
   String _requireUid() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -78,40 +78,90 @@ class CertificateFeeRepository {
         .timeout(_timeout);
   }
 
-  /// Update multiple fees at once
-  Future<void> updateFees(Map<String, double> fees) async {
+  /// Update multiple fees at once.
+  ///
+  /// Every save that changes at least one amount appends an entry to the
+  /// `history` list on the same document (when, who, and old -> new per
+  /// type), so the parish can see what each fee was on any given day.
+  /// Entries are only ever appended, never rewritten.
+  /// Returns false when nothing changed (no write, no history entry).
+  Future<bool> updateFees(Map<String, double> fees) async {
     if (!await _isAdmin()) {
       throw Exception('Admin access required');
     }
 
-    final data = <String, dynamic>{'updated_at': FieldValue.serverTimestamp()};
-    data.addAll(fees);
+    final current = await getFees();
+    final changes = <String, dynamic>{};
+    for (final e in fees.entries) {
+      final before = current[e.key];
+      if (before != e.value) {
+        changes[e.key] = {'from': before, 'to': e.value};
+      }
+    }
+    if (changes.isEmpty) return false;
+
+    final user = FirebaseAuth.instance.currentUser;
+    final data = <String, dynamic>{
+      ...fees,
+      'updated_at': FieldValue.serverTimestamp(),
+      // serverTimestamp() is not allowed inside arrays, so use the client
+      // time for the entry itself.
+      'history': FieldValue.arrayUnion([
+        {
+          'changed_at': Timestamp.now(),
+          'changed_by_uid': user?.uid,
+          'changed_by': (user?.displayName?.trim().isNotEmpty ?? false)
+              ? user!.displayName!.trim()
+              : (user?.email ?? 'Admin'),
+          'changes': changes,
+        },
+      ]),
+    };
 
     await _firestore
         .collection('settings')
         .doc(_settingsDoc)
         .set(data, SetOptions(merge: true))
         .timeout(_timeout);
+    return true;
   }
 
-  /// Reset all fees to defaults
-  Future<void> resetToDefaults() async {
-    if (!await _isAdmin()) {
-      throw Exception('Admin access required');
-    }
-
-    final data = <String, dynamic>{
-      ..._defaultFees(),
-      'updated_at': FieldValue.serverTimestamp(),
-      'reset_at': FieldValue.serverTimestamp(),
-    };
-
-    await _firestore
+  /// Fee changes, newest first.
+  Future<List<FeeChangeEntry>> getHistory() async {
+    final doc = await _firestore
         .collection('settings')
         .doc(_settingsDoc)
-        .set(data)
+        .get()
         .timeout(_timeout);
+    final raw = doc.data()?['history'];
+    if (raw is! List) return [];
+    final entries = <FeeChangeEntry>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final at = item['changed_at'];
+      final changesRaw = item['changes'];
+      if (at is! Timestamp || changesRaw is! Map) continue;
+      entries.add(
+        FeeChangeEntry(
+          changedAt: at.toDate(),
+          changedBy: (item['changed_by'] ?? 'Admin').toString(),
+          changes: {
+            for (final c in changesRaw.entries)
+              if (c.value is Map)
+                c.key.toString(): (
+                  from: ((c.value as Map)['from'] as num?)?.toDouble(),
+                  to: ((c.value as Map)['to'] as num?)?.toDouble() ?? 0,
+                ),
+          },
+        ),
+      );
+    }
+    entries.sort((a, b) => b.changedAt.compareTo(a.changedAt));
+    return entries;
   }
+
+  /// Reset all fees to defaults (logged in the history like any change).
+  Future<bool> resetToDefaults() => updateFees(_defaultFees());
 
   /// Stream of fee updates
   Stream<Map<String, double>> watchFees() {
@@ -203,4 +253,20 @@ class CertificateFeeRepository {
         return Colors.blueGrey;
     }
   }
+}
+
+/// One saved change to the certificate fees.
+class FeeChangeEntry {
+  const FeeChangeEntry({
+    required this.changedAt,
+    required this.changedBy,
+    required this.changes,
+  });
+
+  final DateTime changedAt;
+  final String changedBy;
+
+  /// Certificate type -> old and new amount. `from` is null when the type
+  /// had no fee before.
+  final Map<String, ({double? from, double to})> changes;
 }

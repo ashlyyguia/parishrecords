@@ -39,7 +39,10 @@ class _AdminCertificateFeesPageState
     if (_feePdfBusy) return;
     setState(() => _feePdfBusy = true);
     try {
-      final total = rows.fold<double>(0, (t, r) => t + ((r['amount'] as num?)?.toDouble() ?? 0));
+      final total = rows.fold<double>(
+        0,
+        (t, r) => t + ((r['amount'] as num?)?.toDouble() ?? 0),
+      );
       final bytes = await ReportPdfService.tableReport(
         title: 'Certificate Payments Report',
         period: ReportPdfService.periodLabel(_from, _to),
@@ -54,20 +57,38 @@ class _AdminCertificateFeesPageState
               ReportPdfService.peso((r['amount'] as num?) ?? 0),
             ],
         ],
-        widths: const {0: pw.FixedColumnWidth(72), 3: pw.FixedColumnWidth(58), 4: pw.FixedColumnWidth(78)},
+        widths: const {
+          0: pw.FixedColumnWidth(72),
+          3: pw.FixedColumnWidth(58),
+          4: pw.FixedColumnWidth(78),
+        },
         right: const {4},
         tiles: [
-          ['Total collected', ReportPdfService.peso(total), '${rows.length} payments'],
-          ['Average fee', ReportPdfService.peso(rows.isEmpty ? 0 : total / rows.length)],
+          [
+            'Total collected',
+            ReportPdfService.peso(total),
+            '${rows.length} payments',
+          ],
+          [
+            'Average fee',
+            ReportPdfService.peso(rows.isEmpty ? 0 : total / rows.length),
+          ],
         ],
         breakdown: ReportPdfService.groupTotalTiles(
           rows,
-          labelOf: (r) => _pdfTypeLabel(_CertificateFeesPanel.certificateTypeKey(r)),
-          order: [for (final t in _CertificateFeesPanel._certificateTypes) _pdfTypeLabel(t)],
+          labelOf: (r) =>
+              _pdfTypeLabel(_CertificateFeesPanel.certificateTypeKey(r)),
+          order: [
+            for (final t in _CertificateFeesPanel._certificateTypes)
+              _pdfTypeLabel(t),
+          ],
         ),
         breakdownLabel: 'Total per certificate type',
         totalLine: 'Grand total: ${ReportPdfService.peso(total)}',
-        signatures: const [['Prepared by:', 'Finance Officer'], ['Noted by:', 'Parish Priest']],
+        signatures: const [
+          ['Prepared by:', 'Finance Officer'],
+          ['Noted by:', 'Parish Priest'],
+        ],
         generatedBy: ReportPdfService.currentUserLabel(),
       );
       await _savePdf(
@@ -97,6 +118,24 @@ class _AdminCertificateFeesPageState
     } else {
       await Printing.sharePdf(bytes: Uint8List.fromList(bytes), filename: name);
     }
+  }
+
+  Future<void> _setFees() async {
+    final saved = await showFinanceFormSheet<bool>(
+      context: context,
+      style: FinanceModuleStyle.of(FinanceModuleKind.certificateFees),
+      title: 'Set certificate fees',
+      child: const CertificateFeeSettingsForm(),
+      actions: const [],
+    );
+    if (saved == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved ? 'Certificate fees updated.' : 'No fee changes to save.',
+        ),
+      ),
+    );
   }
 
   Future<void> _recordCertificateFee() async {
@@ -170,9 +209,9 @@ class _AdminCertificateFeesPageState
       await _exportFeesPdf(rows);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Report failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Report failed: $e')));
       }
     }
   }
@@ -205,8 +244,10 @@ class _AdminCertificateFeesPageState
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     DropdownButtonFormField<String>(
-                      value: _CertificateFeesPanel._certificateTypes
-                              .contains(selectedType)
+                      value:
+                          _CertificateFeesPanel._certificateTypes.contains(
+                            selectedType,
+                          )
                           ? selectedType
                           : _CertificateFeesPanel._certificateTypes.first,
                       isExpanded: true,
@@ -402,6 +443,7 @@ class _AdminCertificateFeesPageState
         }),
         onReportPdf: _generateCertificateReport,
         onRecord: _recordCertificateFee,
+        onSetFees: _setFees,
         onExportTable: _exportFeesPdf,
         onEdit: _editDonation,
         onDelete: _deleteDonation,
@@ -421,6 +463,7 @@ class _CertificateFeesPanel extends StatelessWidget {
     required this.onClearDates,
     required this.onReportPdf,
     required this.onRecord,
+    required this.onSetFees,
     required this.onExportTable,
     required this.onEdit,
     required this.onDelete,
@@ -453,6 +496,7 @@ class _CertificateFeesPanel extends StatelessWidget {
   final VoidCallback onClearDates;
   final VoidCallback onReportPdf;
   final VoidCallback onRecord;
+  final VoidCallback onSetFees;
   final Future<void> Function(List<Map<String, dynamic>>) onExportTable;
   final Future<void> Function(Map<String, dynamic>) onEdit;
   final Future<void> Function(String) onDelete;
@@ -506,6 +550,7 @@ class _CertificateFeesPanel extends StatelessWidget {
               onClearDates: onClearDates,
               onReportPdf: onReportPdf,
               onRecord: onRecord,
+              onSetFees: onSetFees,
             ),
             if (snap.hasData) ...[
               const SizedBox(height: 16),
@@ -533,7 +578,10 @@ class _CertificateFeesPanel extends StatelessWidget {
                               ),
                             )
                           : Icon(Icons.download_rounded, color: style.accent),
-                      label: Text('Export', style: TextStyle(color: style.accent)),
+                      label: Text(
+                        'Export',
+                        style: TextStyle(color: style.accent),
+                      ),
                     )
                   : null,
             ),
@@ -569,6 +617,7 @@ class _CertificateFeesTopToolbar extends StatelessWidget {
     required this.onClearDates,
     required this.onReportPdf,
     required this.onRecord,
+    required this.onSetFees,
   });
 
   final FinanceModuleStyle style;
@@ -580,6 +629,7 @@ class _CertificateFeesTopToolbar extends StatelessWidget {
   final VoidCallback onClearDates;
   final VoidCallback onReportPdf;
   final VoidCallback onRecord;
+  final VoidCallback onSetFees;
 
   @override
   Widget build(BuildContext context) {
@@ -629,6 +679,11 @@ class _CertificateFeesTopToolbar extends StatelessWidget {
                     : const Icon(Icons.picture_as_pdf_outlined),
                 label: const Text('Report PDF'),
               ),
+              OutlinedButton.icon(
+                onPressed: onSetFees,
+                icon: const Icon(Icons.price_change_outlined),
+                label: const Text('Set fees'),
+              ),
               FilledButton.icon(
                 onPressed: onRecord,
                 icon: const Icon(Icons.verified_outlined),
@@ -644,11 +699,7 @@ class _CertificateFeesTopToolbar extends StatelessWidget {
           if (stacked) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                filters,
-                const SizedBox(height: 12),
-                actions,
-              ],
+              children: [filters, const SizedBox(height: 12), actions],
             );
           }
           return Row(
@@ -704,10 +755,7 @@ class _CertificateFeesAnalyticsGrid extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                style.accent.withValues(alpha: 0.12),
-                style.accentSoft,
-              ],
+              colors: [style.accent.withValues(alpha: 0.12), style.accentSoft],
             ),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: style.accent.withValues(alpha: 0.2)),
@@ -913,7 +961,9 @@ class _CertificateFeesDataTable extends StatelessWidget {
           decoration: BoxDecoration(
             color: cs.surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(alpha: 0.45),
+            ),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(16),
@@ -937,16 +987,15 @@ class _CertificateFeesDataTable extends StatelessWidget {
                     DataColumn(label: Text('Date')),
                     DataColumn(label: Text('Name')),
                     DataColumn(label: Text('Certificate')),
-                    DataColumn(
-                      label: Text('Payment'),
-                      numeric: true,
-                    ),
+                    DataColumn(label: Text('Payment'), numeric: true),
                     DataColumn(label: Text('Actions')),
                   ],
                   rows: rows.map((d) {
                     final id = (d['donation_id'] ?? d['id'] ?? '').toString();
                     final typeKey = _CertificateFeesPanel.certificateTypeKey(d);
-                    final typeColor = CertificateFeeRepository.getColor(typeKey);
+                    final typeColor = CertificateFeeRepository.getColor(
+                      typeKey,
+                    );
                     final amt = _amount(d);
                     return DataRow(
                       cells: [
@@ -1003,7 +1052,10 @@ class _CertificateFeesDataTable extends StatelessWidget {
                             children: [
                               IconButton(
                                 tooltip: 'Edit',
-                                icon: Icon(Icons.edit_outlined, color: style.accent),
+                                icon: Icon(
+                                  Icons.edit_outlined,
+                                  color: style.accent,
+                                ),
                                 onPressed: () => onEdit(d),
                               ),
                               IconButton(
@@ -1040,7 +1092,9 @@ class RecordCertificateFeeForm extends StatefulWidget {
 class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
   final _formKey = GlobalKey<FormState>();
   final _payerCtrl = TextEditingController();
-  final _amountCtrl = TextEditingController();
+  // Fee per certificate type, set by the admin (settings/certificate_fees).
+  // null while loading.
+  Map<String, double>? _fees;
   // Certificate fees are paid in cash at the parish office for now.
   static const _methods = ['cash'];
   String _method = 'cash';
@@ -1049,10 +1103,23 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
   bool _anonymous = false;
 
   @override
+  void initState() {
+    super.initState();
+    CertificateFeeRepository().getFees().then((fees) {
+      if (mounted) setState(() => _fees = fees);
+    });
+  }
+
+  @override
   void dispose() {
     _payerCtrl.dispose();
-    _amountCtrl.dispose();
     super.dispose();
+  }
+
+  /// The admin-set fee for the selected type, or null if none is set.
+  double? get _selectedFee {
+    final fee = _fees?[_certificateType];
+    return (fee != null && fee > 0) ? fee : null;
   }
 
   Future<void> _pickDate() async {
@@ -1068,11 +1135,12 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
   }
 
   void _submit() {
-    if (!_formKey.currentState!.validate()) return;
+    final fee = _selectedFee;
+    if (fee == null || !_formKey.currentState!.validate()) return;
     final name = _payerCtrl.text.trim();
     Navigator.pop(context, {
       'payerName': name.isEmpty ? null : name,
-      'amount': double.tryParse(_amountCtrl.text) ?? 0,
+      'amount': fee,
       'method': _method,
       'certificateType': _certificateType,
       'anonymous': _anonymous || name.isEmpty,
@@ -1082,8 +1150,9 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
 
   @override
   Widget build(BuildContext context) {
-    final accent =
-        FinanceModuleStyle.of(FinanceModuleKind.certificateFees).accent;
+    final accent = FinanceModuleStyle.of(
+      FinanceModuleKind.certificateFees,
+    ).accent;
 
     return Form(
       key: _formKey,
@@ -1135,16 +1204,29 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
             ),
           ),
           const SizedBox(height: 14),
-          TextFormField(
-            controller: _amountCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Fee amount *',
-              prefixText: '₱ ',
-              prefixIcon: Icon(Icons.payments_rounded),
-              border: OutlineInputBorder(),
+          // Read-only: the amount is the fee the admin set for this type.
+          InputDecorator(
+            decoration: InputDecoration(
+              labelText: 'Fee amount',
+              prefixIcon: const Icon(Icons.payments_rounded),
+              border: const OutlineInputBorder(),
+              helperText: _fees != null && _selectedFee != null
+                  ? 'Set by the admin for this certificate type'
+                  : null,
+              errorText: _fees != null && _selectedFee == null
+                  ? 'No fee set for this certificate. Ask the admin to set it '
+                        'in Certificate Fees > Set fees.'
+                  : null,
+              errorMaxLines: 2,
             ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+            child: _fees == null
+                ? const Text('Loading fee...')
+                : Text(
+                    _selectedFee == null
+                        ? 'Not set'
+                        : ReportPdfService.peso(_selectedFee!),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
           ),
           const SizedBox(height: 14),
           DropdownButtonFormField<String>(
@@ -1175,7 +1257,7 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: _submit,
+              onPressed: _selectedFee == null ? null : _submit,
               style: FilledButton.styleFrom(
                 backgroundColor: accent,
                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -1188,6 +1270,223 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Admin form for the fee charged per certificate type. Saved to
+/// settings/certificate_fees, which the record form reads so admin and
+/// finance no longer type the amount when recording a payment.
+class CertificateFeeSettingsForm extends StatefulWidget {
+  const CertificateFeeSettingsForm({super.key});
+  @override
+  State<CertificateFeeSettingsForm> createState() =>
+      _CertificateFeeSettingsFormState();
+}
+
+class _CertificateFeeSettingsFormState
+    extends State<CertificateFeeSettingsForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _ctrls = {
+    for (final t in _CertificateFeesPanel._certificateTypes)
+      t: TextEditingController(),
+  };
+  bool _loading = true;
+  bool _saving = false;
+  List<FeeChangeEntry> _history = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final repo = CertificateFeeRepository();
+    final fees = await repo.getFees();
+    List<FeeChangeEntry> history = const [];
+    try {
+      history = await repo.getHistory();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      for (final e in _ctrls.entries) {
+        final fee = fees[e.key];
+        if (fee != null) e.value.text = fee.toStringAsFixed(2);
+      }
+      _history = history;
+      _loading = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _validate(String? v) {
+    final text = (v ?? '').trim();
+    if (text.isEmpty) return 'Enter a fee';
+    final fee = double.tryParse(text);
+    if (fee == null || fee <= 0) return 'Enter an amount above 0';
+    return null;
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      final changed = await CertificateFeeRepository().updateFees({
+        for (final e in _ctrls.entries)
+          e.key: double.parse(e.value.text.trim()),
+      });
+      if (mounted) Navigator.pop(context, changed);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not save fees: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = FinanceModuleStyle.of(
+      FinanceModuleKind.certificateFees,
+    ).accent;
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'These amounts are used automatically when admin or finance '
+            'records a certificate fee.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 14),
+          for (final t in _CertificateFeesPanel._certificateTypes) ...[
+            TextFormField(
+              controller: _ctrls[t],
+              decoration: InputDecoration(
+                labelText: CertificateFeeRepository.getDisplayName(t),
+                prefixText: '₱ ',
+                prefixIcon: Icon(CertificateFeeRepository.getIcon(t)),
+                border: const OutlineInputBorder(),
+              ),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              validator: _validate,
+            ),
+            const SizedBox(height: 12),
+          ],
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _saving ? null : _save,
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Text(_saving ? 'Saving...' : 'Save fees'),
+            ),
+          ),
+          const SizedBox(height: 20),
+          _FeeHistoryList(history: _history),
+        ],
+      ),
+    );
+  }
+}
+
+/// Past fee changes, newest first, so the parish can tell what a
+/// certificate cost on any given day.
+class _FeeHistoryList extends StatelessWidget {
+  const _FeeHistoryList({required this.history});
+
+  final List<FeeChangeEntry> history;
+
+  static String _typeLabel(String key) => key == 'Death' ? 'Funeral' : key;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.history_rounded, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Text(
+              'Fee history',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (history.isEmpty)
+          Text(
+            'No fee changes recorded yet. Changes saved from now on will '
+            'appear here.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: cs.onSurfaceVariant,
+            ),
+          )
+        else
+          for (final entry in history)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${DateFormat('MMM d, yyyy  h:mm a').format(entry.changedAt)}'
+                    '  ·  ${entry.changedBy}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  for (final c in entry.changes.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        c.value.from == null
+                            ? '${_typeLabel(c.key)}: set to '
+                                  '${ReportPdfService.peso(c.value.to)}'
+                            : '${_typeLabel(c.key)}: '
+                                  '${ReportPdfService.peso(c.value.from!)} → '
+                                  '${ReportPdfService.peso(c.value.to)}',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+      ],
     );
   }
 }
