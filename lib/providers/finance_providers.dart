@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +14,19 @@ final certificateFeeRepositoryProvider = Provider<CertificateFeeRepository>((ref
 
 final certificateFeesProvider = FutureProvider<Map<String, double>>((ref) async {
   return await ref.read(certificateFeeRepositoryProvider).getFees();
+});
+
+/// Live certificate fees, read only once someone is signed in (the
+/// settings doc is not readable before that), so a page opened during
+/// sign-in restore still gets the amounts.
+final certificateFeesLiveProvider =
+    StreamProvider.autoDispose<Map<String, double>>((ref) {
+  final repo = ref.read(certificateFeeRepositoryProvider);
+  return FirebaseAuth.instance.authStateChanges().asyncExpand(
+        (user) => user == null
+            ? Stream.value(const <String, double>{})
+            : repo.watchFees(),
+      );
 });
 
 final financeRepositoryProvider = Provider<FinanceRepository>((ref) {

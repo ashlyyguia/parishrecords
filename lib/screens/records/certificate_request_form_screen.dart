@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/record.dart';
+import '../../providers/finance_providers.dart';
 import '../../providers/records_provider.dart';
 import '../../providers/user_providers.dart';
 import '../../services/requests_repository.dart';
@@ -1225,50 +1226,38 @@ class _CertificateRequestFormScreenState
       };
 
   Widget _buildSacramentTypeDropdown(ColorScheme colorScheme) {
+    final fees = ref.watch(certificateFeesLiveProvider).asData?.value ?? const {};
+    const types = [
+      ('Baptism', Icons.water_drop_outlined, 'Baptism Certificate'),
+      ('Marriage', Icons.favorite_border, 'Marriage Certificate'),
+      ('Death', Icons.local_florist_outlined, 'Funeral Certificate'),
+      ('Confirmation', Icons.verified_outlined, 'Confirmation Certificate'),
+    ];
     return DropdownButtonFormField<String>(
       initialValue: _recordType,
       isExpanded: true,
-      items: const [
-        DropdownMenuItem(
-          value: 'Baptism',
-          child: Row(
-            children: [
-              Icon(Icons.water_drop_outlined, size: 20),
-              SizedBox(width: 10),
-              Text('Baptism Certificate'),
-            ],
+      items: [
+        for (final (value, icon, label) in types)
+          DropdownMenuItem(
+            value: value,
+            child: Row(
+              children: [
+                Icon(icon, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(label, overflow: TextOverflow.ellipsis),
+                ),
+                if (fees[value] != null)
+                  Text(
+                    '\u20b1${fees[value]!.toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        DropdownMenuItem(
-          value: 'Marriage',
-          child: Row(
-            children: [
-              Icon(Icons.favorite_border, size: 20),
-              SizedBox(width: 10),
-              Text('Marriage Certificate'),
-            ],
-          ),
-        ),
-        DropdownMenuItem(
-          value: 'Death',
-          child: Row(
-            children: [
-              Icon(Icons.local_florist_outlined, size: 20),
-              SizedBox(width: 10),
-              Text('Funeral Certificate'),
-            ],
-          ),
-        ),
-        DropdownMenuItem(
-          value: 'Confirmation',
-          child: Row(
-            children: [
-              Icon(Icons.verified_outlined, size: 20),
-              SizedBox(width: 10),
-              Text('Confirmation Certificate'),
-            ],
-          ),
-        ),
       ],
       onChanged: (v) {
         if (v == null) return;
