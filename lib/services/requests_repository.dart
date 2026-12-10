@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:rxdart/rxdart.dart';
 
 import '../utils/verification.dart';
+import 'certificate_fee_repository.dart';
 import 'notifications_repository.dart';
 
 class RequestsRepository {
@@ -529,10 +530,47 @@ class RequestsRepository {
       patch['notification_sent'] = notificationSent;
     }
 
-    await docRef.set(patch, SetOptions(merge: true)).timeout(
+    // Approval puts the certificate fee in Finance (Certificate Fees) as a
+    // pending entry, written together with the status so neither can land
+    // without the other. `fee_donation_id` on the request stops a second
+    // entry if the request is ever approved again.
+    Map<String, dynamic>? feeEntry;
+    DocumentReference<Map<String, dynamic>>? feeRef;
+    final alreadyRecorded =
+        (beforeData['fee_donation_id'] ?? '').toString().isNotEmpty;
+    if (newStatus == 'approved' && !alreadyRecorded) {
+      final fees = await CertificateFeeRepository().getFees();
+      feeEntry = certificateFeeEntry(
+        requestId: requestId,
+        request: beforeData,
+        fees: fees,
+        recordedByUid: _requireUid(),
+      );
+      if (feeEntry != null) {
+        feeRef = _db.collection('donations').doc();
+        patch['fee_donation_id'] = feeRef.id;
+        patch['fee_amount'] = feeEntry['amount'];
+      }
+    }
+
+    final batch = _db.batch();
+    batch.set(docRef, patch, SetOptions(merge: true));
+    if (feeRef != null) batch.set(feeRef, feeEntry!);
+    await batch.commit().timeout(
       _timeout,
       onTimeout: () => throw TimeoutException('Update request timed out'),
     );
+
+    if (feeRef != null) {
+      try {
+        await _notifications.notifyFinanceOnCertificateFee(
+          donationId: feeRef.id,
+          payerName: (feeEntry!['donor_name'] ?? 'Requester').toString(),
+          amount: (feeEntry['amount'] as num).toDouble(),
+          certificateType: feeEntry['certificate_type']?.toString(),
+        );
+      } catch (_) {}
+    }
 
     if (shouldNotify) {
       final submitted = RequestsRepository.submittedByName(beforeData);
@@ -546,6 +584,62 @@ class RequestsRepository {
         note: cleanNote,
       );
     }
+  }
+
+  /// Key in `settings/certificate_fees` for a request type, or null when
+  /// that type has no fee.
+  static String? feeKeyForRequestType(String requestType) {
+    switch (requestType.trim().toLowerCase()) {
+      case 'baptism':
+        return 'Baptism';
+      case 'marriage':
+        return 'Marriage';
+      case 'confirmation':
+        return 'Confirmation';
+      case 'death':
+      case 'funeral':
+        return 'Death';
+      case 'good_moral':
+        return 'Good Moral';
+      case 'no_record':
+        return 'No Record';
+      default:
+        return null;
+    }
+  }
+
+  /// The `donations` entry Finance sees for an approved request's fee, or
+  /// null when the certificate type has no fee set. It starts unreconciled
+  /// (not yet confirmed as paid) and keeps the request id so it can be
+  /// traced back.
+  static Map<String, dynamic>? certificateFeeEntry({
+    required String requestId,
+    required Map<String, dynamic> request,
+    required Map<String, double> fees,
+    required String recordedByUid,
+  }) {
+    final key = feeKeyForRequestType((request['request_type'] ?? '').toString());
+    if (key == null) return null;
+    final amount = fees[key];
+    if (amount == null || amount <= 0) return null;
+    final submitted = submittedByName(request);
+    final payer = submitted.isNotEmpty
+        ? submitted
+        : (request['requester_name'] ?? '').toString().trim();
+    return {
+      'amount': amount,
+      'method': 'cash',
+      'campaign': 'certificate',
+      'certificate_type': key,
+      'donor_name': payer.isNotEmpty ? payer : null,
+      'anonymous': false,
+      'donor_id': recordedByUid,
+      'reconciled': false,
+      'online': false,
+      'source': 'certificate_request',
+      'request_id': requestId,
+      'created_at': FieldValue.serverTimestamp(),
+    };
   }
 
   /// Staff/admin: marks a pending request as checked against the parish
