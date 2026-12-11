@@ -1,0 +1,92 @@
+{
+  "title": "POMS: Parish Operational Management System (promo)",
+  "voice": "en-US-AndrewMultilingualNeural",
+  "rate": "-4%",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "type": "card",
+      "card": "hook",
+      "narration": "For decades, every baptism, wedding, and blessing at Holy Rosary Parish has lived in handwritten registers.",
+      "caption": "Decades of records, all handwritten."
+    },
+    {
+      "id": "02-problem",
+      "type": "card",
+      "card": "problem",
+      "narration": "Finding one record could take hours. And paper doesn't last forever.",
+      "caption": "Hours to find one record. Paper fades."
+    },
+    {
+      "id": "03-title",
+      "type": "card",
+      "card": "title",
+      "narration": "Introducing the Parish Operational Management System.",
+      "caption": "Introducing POMS"
+    },
+    {
+      "id": "04-public",
+      "type": "clip",
+      "clip": "public",
+      "narration": "Parishioners can check Mass schedules, announcements, and parish news anytime, on any device.",
+      "caption": "Mass times and announcements, anytime"
+    },
+    {
+      "id": "05-ocr",
+      "type": "clip",
+      "clip": "ocr",
+      "narration": "Staff take a photo of an old register page, and OCR reads the handwritten entries into a table they can check and save.",
+      "caption": "Photo in, digital records out"
+    },
+    {
+      "id": "06-records",
+      "type": "clip",
+      "clip": "records",
+      "narration": "Every baptism, confirmation, marriage, and death record can now be found in seconds.",
+      "caption": "Every sacrament, searchable in seconds"
+    },
+    {
+      "id": "07-request",
+      "type": "clip",
+      "clip": "request",
+      "narration": "Parishioners request certificates online and see the fee before they submit.",
+      "caption": "Request certificates online"
+    },
+    {
+      "id": "08-certificate",
+      "type": "clip",
+      "clip": "certificate",
+      "narration": "Staff review each request and print the certificate on the parish's own letterhead.",
+      "caption": "Print on the parish letterhead"
+    },
+    {
+      "id": "09-chapel",
+      "type": "clip",
+      "clip": "chapel",
+      "narration": "Chapel presidents verify submissions from their own barangay.",
+      "caption": "Chapel presidents verify their barangay"
+    },
+    {
+      "id": "10-finance",
+      "type": "clip",
+      "clip": "finance",
+      "narration": "And the finance office tracks donations and certificate fees, with reports ready to print.",
+      "caption": "Donations and fees, tracked and reported"
+    },
+    {
+      "id": "11-benefits",
+      "type": "card",
+      "card": "benefits",
+      "narration": "Faster service. Safer records. One parish, connected.",
+      "caption": "Faster. Safer. Connected."
+    },
+    {
+      "id": "12-credits",
+      "type": "card",
+      "card": "credits",
+      "narration": "Parish Operational Management System. Holy Rosary Parish, Oroquieta City.",
+      "caption": "holyparish.web.app",
+      "subtitle": false
+    }
+  ]
+}

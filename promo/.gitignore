@@ -1,0 +1,5 @@
+node_modules/
+profiles/
+out/
+.venv/
+assets/music.wav

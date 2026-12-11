@@ -1,0 +1,142 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Roboto; src: url(../assets/Roboto-Regular.ttf); font-weight: 400; }
+  @font-face { font-family: Roboto; src: url(../assets/Roboto-Bold.ttf); font-weight: 700; }
+  @font-face { font-family: Crimson; src: url(../assets/CrimsonText-Bold.ttf); font-weight: 700; }
+  :root { --primary: #2E90E5; --dark: #1F6FBF; --accent: #38BDF8; --ink: #0F172A; --tint: #EAF4FD; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; font-family: Roboto, sans-serif; }
+  .card { position: absolute; inset: 0; display: none; }
+  body[data-card="hook"] #hook, body[data-card="problem"] #problem, body[data-card="title"] #title,
+  body[data-card="benefits"] #benefits, body[data-card="credits"] #credits { display: block; }
+  body:not(.go) * { animation-play-state: paused !important; }
+
+  /* shared */
+  .bgimg { position: absolute; inset: -4%; background-size: cover; background-position: center; animation: kenburns var(--dur) linear forwards; }
+  @keyframes kenburns { from { transform: scale(1.0); } to { transform: scale(1.12) translate(-1%, -1%); } }
+  .shade { position: absolute; inset: 0; }
+  .rise { opacity: 0; animation: rise .9s cubic-bezier(.2,.7,.2,1) forwards; }
+  @keyframes rise { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+  .fade { opacity: 0; animation: fade 1.2s ease forwards; }
+  @keyframes fade { to { opacity: 1; } }
+  .kicker { font: 700 26px Roboto; letter-spacing: .32em; text-transform: uppercase; color: var(--accent); }
+
+  /* hook / problem: blurred register */
+  #hook .bgimg, #problem .bgimg { background-image: url(../assets/register_blur.jpg); filter: sepia(.35) brightness(.75); }
+  #hook .shade, #problem .shade { background: linear-gradient(90deg, rgba(8,15,30,.92) 0%, rgba(8,15,30,.65) 55%, rgba(8,15,30,.25) 100%); }
+  .lead { position: absolute; left: 150px; top: 50%; transform: translateY(-50%); width: 1500px; color: #fff; }
+  .lead h1 { font: 700 92px/1.08 Crimson, serif; margin: 26px 0 0; }
+  .lead p { font: 400 36px/1.45 Roboto; color: #cbd5e1; margin-top: 30px; }
+  .stat { display: inline-block; margin: 40px 30px 0 0; padding: 22px 34px; border-radius: 20px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); }
+  .stat b { display: block; font: 700 54px Roboto; color: #fff; }
+  .stat span { font: 400 24px Roboto; color: #94a3b8; }
+
+  /* title */
+  #title { background: radial-gradient(circle at 75% 30%, var(--accent), var(--primary) 45%, var(--dark) 100%); }
+  #title .bgimg { background-image: url(../assets/church.png); opacity: .18; mix-blend-mode: luminosity; }
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #fff; }
+  .logo { width: 190px; height: 190px; border-radius: 44px; background: #fff; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.25);
+          opacity: 0; animation: pop .9s cubic-bezier(.2,1.4,.4,1) forwards; }
+  .logo img { width: 100%; height: 100%; object-fit: contain; }
+  @keyframes pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+  #title h1 { font: 700 104px/1.05 Roboto; letter-spacing: -.02em; margin-top: 50px; }
+  #title h2 { font: 400 40px Roboto; color: #e0f2fe; margin-top: 22px; }
+  .pill { margin-top: 40px; padding: 14px 34px; border-radius: 999px; border: 2px solid rgba(255,255,255,.5); font: 700 26px Roboto; letter-spacing: .2em; }
+
+  /* benefits */
+  #benefits { background: linear-gradient(160deg, #F4F8FC, var(--tint)); }
+  #benefits h1 { font: 700 86px Roboto; color: var(--ink); letter-spacing: -.02em; }
+  .grid { display: flex; gap: 46px; margin-top: 80px; }
+  .tile { width: 440px; padding: 56px 44px; border-radius: 36px; background: #fff; box-shadow: 0 24px 60px rgba(31,111,191,.14); text-align: left; }
+  .ico { width: 96px; height: 96px; border-radius: 26px; display: grid; place-items: center; background: linear-gradient(135deg, var(--primary), var(--accent)); }
+  .ico svg { width: 52px; height: 52px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .tile h3 { font: 700 46px Roboto; color: var(--ink); margin-top: 36px; }
+  .tile p { font: 400 28px/1.4 Roboto; color: #475569; margin-top: 14px; }
+
+  /* credits */
+  #credits { background: linear-gradient(160deg, var(--dark), var(--primary) 60%, var(--accent)); }
+  #credits h1 { font: 700 72px Roboto; letter-spacing: -.01em; }
+  #credits .sub { font: 400 34px Roboto; color: #e0f2fe; margin-top: 16px; }
+  .url { margin-top: 46px; padding: 22px 56px; border-radius: 999px; background: #fff; color: var(--dark); font: 700 46px Roboto; box-shadow: 0 20px 60px rgba(0,0,0,.2); }
+  .team { margin-top: 64px; font: 400 28px/1.6 Roboto; color: #e0f2fe; }
+  .team b { color: #fff; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<section class="card" id="hook">
+  <div class="bgimg"></div><div class="shade"></div>
+  <div class="lead">
+    <div class="kicker fade">Holy Rosary Parish &middot; Since 1952</div>
+    <h1 class="rise" style="animation-delay:.5s">Every baptism. Every wedding.<br>Written by hand.</h1>
+    <p class="rise" style="animation-delay:1.6s">Generations of parish records live in paper registers.</p>
+  </div>
+</section>
+
+<section class="card" id="problem">
+  <div class="bgimg"></div><div class="shade"></div>
+  <div class="lead">
+    <div class="kicker fade">The problem</div>
+    <h1 class="rise" style="animation-delay:.3s">Hours to find one record.<br>Paper fades.</h1>
+    <div>
+      <div class="stat rise" style="animation-delay:1.3s"><b>Hours</b><span>to search one entry</span></div>
+      <div class="stat rise" style="animation-delay:1.8s"><b>1 copy</b><span>no backup if it's lost</span></div>
+      <div class="stat rise" style="animation-delay:2.3s"><b>Walk-in</b><span>for every request</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="card" id="title">
+  <div class="bgimg"></div>
+  <div class="center">
+    <div class="logo"><img src="../assets/icon.png"></div>
+    <h1 class="rise" style="animation-delay:.6s">Parish Operational<br>Management System</h1>
+    <h2 class="rise" style="animation-delay:1.1s">Records, requests and finances, all in one place</h2>
+    <div class="pill fade" style="animation-delay:1.6s">WITH ML KIT OCR</div>
+  </div>
+</section>
+
+<section class="card" id="benefits">
+  <div class="center">
+    <h1 class="rise">One parish, connected.</h1>
+    <div class="grid">
+      <div class="tile rise" style="animation-delay:.5s">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
+        <h3>Faster</h3><p>Find records and process requests in minutes, not hours.</p>
+      </div>
+      <div class="tile rise" style="animation-delay:1.1s">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Safer</h3><p>Digitized registers, backed up and audit-logged.</p>
+      </div>
+      <div class="tile rise" style="animation-delay:1.7s">
+        <div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v4m0 0-5 5m5-5 5 5"/></svg></div>
+        <h3>Connected</h3><p>Parishioners, staff, chapels and finance on one system.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="card" id="credits">
+  <div class="center">
+    <div class="logo"><img src="../assets/icon.png"></div>
+    <h1 class="rise" style="animation-delay:.4s;margin-top:44px">Parish Operational Management System</h1>
+    <div class="sub rise" style="animation-delay:.8s">Holy Rosary Parish &middot; Oroquieta City</div>
+    <div class="url rise" style="animation-delay:1.3s">holyparish.web.app</div>
+    <div class="team fade" style="animation-delay:2s">
+      Developed by <b>Jovie A. Arado</b> &middot; <b>Evin Mae S. Berdon</b> &middot; <b>Ashly Nicole J. Guia</b><br>
+      Adviser: <b>Markony L. Undag</b> &middot; BS Information Technology, USTP Oroquieta City
+    </div>
+  </div>
+</section>
+
+<script>
+  const q = new URLSearchParams(location.search);
+  document.body.dataset.card = q.get('card') || 'title';
+  document.documentElement.style.setProperty('--dur', (q.get('d') || 8) + 's');
+  window.start = () => document.body.classList.add('go');
+</script>
+</body>
+</html>

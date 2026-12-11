@@ -1,0 +1,15 @@
+{
+  "name": "poms-promo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "login": "node login.mjs",
+    "record": "node record.mjs",
+    "cards": "node cards.mjs",
+    "voice": "node voice.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.56.0"
+  }
+}
