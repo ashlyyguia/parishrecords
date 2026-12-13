@@ -24,6 +24,9 @@ const baptismalOcrRoutes = require('./routes/baptismal_ocr_firestore');
 const marriageOcrRoutes = require('./routes/marriage_ocr_firestore');
 const { verifyFirebaseToken } = require('./middleware/auth');
 const { cvGridStatus } = require('./services/cv_health');
+const { createBackupRouter } = require('./routes/admin_backup');
+const { startBackupScheduler } = require('./services/backup/scheduler');
+const { getAdmin } = require('./firebase_admin');
 
 const app = express();
 // Render sits behind a proxy and sets X-Forwarded-* headers.
@@ -65,6 +68,9 @@ app.use('/api/ocr/baptismal', baptismalOcrRoutes.router);
 // Marriage register OCR: same reasons as the baptismal mount above (20mb
 // parser, own auth), mounted ahead of the global 10mb JSON parser.
 app.use('/api/ocr/marriage', marriageOcrRoutes.router);
+// Full-database backup: mounted ahead of the global 10mb JSON parser because
+// import uploads the raw backup file (up to 50mb). Admin-only.
+app.use('/api/admin/backup', verifyFirebaseToken, createBackupRouter());
 
 // Body parsing middleware
 app.use(express.json({ limit: '10mb' }));
@@ -139,6 +145,8 @@ async function startServer() {
       cvGridStatus().then((s) => {
         console.log(`${s.reachable ? '🧩' : '⚠️ '} [cv-grid] ${s.message}`);
       }).catch(() => {});
+      // Daily Telegram backup (no-op unless TELEGRAM_BOT_TOKEN/CHAT_ID are set).
+      startBackupScheduler({ getDb: () => getAdmin().firestore() });
     });
   } catch (error) {
     console.error('❌ Failed to start server:', error);
