@@ -3,10 +3,26 @@ import 'dart:developer' as developer;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:intl/intl.dart';
 
 import '../config/parish_payment_config.dart';
+import '../utils/donation_display.dart';
 import '../utils/firestore_date.dart';
 import 'notifications_repository.dart';
+
+/// Outcome of recording a donation from the finance/admin form.
+class RecordedDonation {
+  const RecordedDonation({
+    required this.id,
+    this.parishionerNotifyFailed = false,
+  });
+
+  final String id;
+
+  /// True when the donation was saved and linked, but the parishioner's
+  /// notification could not be written.
+  final bool parishionerNotifyFailed;
+}
 
 class DonationsRepository {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -24,12 +40,43 @@ class DonationsRepository {
     return uid;
   }
 
+  /// Fields that tie a finance-recorded donation to a parishioner account.
+  static Map<String, dynamic> parishionerLinkFields(
+    String? parishionerId,
+    String? parishionerName,
+  ) {
+    final id = (parishionerId ?? '').trim();
+    if (id.isEmpty) return const {};
+    return {
+      'parishioner_id': id,
+      'parishioner_name': (parishionerName ?? '').trim(),
+    };
+  }
+
+  /// Title/body of the in-app notice a parishioner gets for a linked donation.
+  static ({String title, String body}) parishionerDonationNotice({
+    required double amount,
+    String? campaign,
+    required DateTime date,
+  }) {
+    final amountLabel = donationAmountLabel({'amount': amount});
+    final c = (campaign ?? '').trim();
+    final forPart = c.isEmpty ? '' : ' for $c';
+    final day = DateFormat('MMM d, yyyy').format(date);
+    return (
+      title: 'Donation recorded',
+      body: '$amountLabel$forPart on $day. Thank you for your generosity!',
+    );
+  }
+
+  /// Donations finance/admin recorded and linked to the signed-in
+  /// parishioner, newest first.
   Future<List<Map<String, dynamic>>> listMine({int limit = 100}) async {
     final uid = _requireUid();
 
     final snap = await _firestore
         .collection('donations')
-        .where('donor_id', isEqualTo: uid)
+        .where('parishioner_id', isEqualTo: uid)
         .limit(limit)
         .get()
         .timeout(
@@ -114,6 +161,10 @@ class DonationsRepository {
     DateTime? createdAt,
 
     String? source,
+
+    String? parishionerId,
+
+    String? parishionerName,
   }) async {
     final uid = _requireUid();
 
@@ -138,6 +189,8 @@ class DonationsRepository {
       'online': false,
 
       if (source != null && source.isNotEmpty) 'source': source,
+
+      ...parishionerLinkFields(parishionerId, parishionerName),
 
       'created_at': createdAt != null
           ? Timestamp.fromDate(createdAt)
@@ -167,15 +220,19 @@ class DonationsRepository {
     return docRef.id;
   }
 
-  /// Admin/staff: manual in-person cash donation (not landing GCash).
-  Future<String> createManualCashDonation({
+  /// Admin/finance: manual in-person cash donation (not landing GCash).
+  /// When [parishionerId] is given, the donation is linked to that account
+  /// and the parishioner is notified (failure to notify never blocks saving).
+  Future<RecordedDonation> createManualCashDonation({
     required double amount,
     String? campaign,
     String? donorName,
     bool anonymous = false,
     DateTime? createdAt,
+    String? parishionerId,
+    String? parishionerName,
   }) async {
-    return create(
+    final id = await create(
       amount: amount,
       method: 'cash',
       campaign: campaign,
@@ -183,7 +240,36 @@ class DonationsRepository {
       anonymous: anonymous,
       createdAt: createdAt,
       source: 'manual_cash',
+      parishionerId: parishionerId,
+      parishionerName: parishionerName,
     );
+
+    final linkedId = (parishionerId ?? '').trim();
+    if (linkedId.isEmpty) return RecordedDonation(id: id);
+
+    try {
+      final notice = parishionerDonationNotice(
+        amount: amount,
+        campaign: campaign,
+        date: createdAt ?? DateTime.now(),
+      );
+      await _notifications.notifyUser(
+        userId: linkedId,
+        title: notice.title,
+        body: notice.body,
+        type: 'donation',
+        route: '/user/donations',
+        resourceId: id,
+      );
+      return RecordedDonation(id: id);
+    } catch (e, st) {
+      developer.log(
+        'Parishioner donation notification failed: $e',
+        name: 'DonationsRepository',
+        stackTrace: st,
+      );
+      return RecordedDonation(id: id, parishionerNotifyFailed: true);
+    }
   }
 
   /// Online e-wallet donation — stored in `donations` for Admin & Finance.
