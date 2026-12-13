@@ -18,6 +18,8 @@ import '../screens/admin/pages/admin_donations_page.dart';
 import '../screens/admin/pages/admin_certificate_fees_page.dart';
 import '../screens/admin/pages/enhanced_admin_dashboard_page.dart';
 import '../screens/admin/pages/admin_user_management_page.dart';
+import '../screens/admin/pages/backup_page.dart';
+import '../screens/admin/pages/backup_restore_page.dart';
 import '../screens/admin/pages/settings_page.dart';
 import '../screens/admin/pages/records_page.dart';
 import '../screens/admin/pages/reports_page.dart';
@@ -737,6 +739,14 @@ GoRouter createRouter() {
           GoRoute(
             path: '/admin/announcements',
             builder: (context, state) => const AdminAnnouncementsPage(),
+          ),
+          GoRoute(
+            path: '/admin/backup',
+            builder: (context, state) => const AdminBackupRestorePage(),
+          ),
+          GoRoute(
+            path: '/admin/backup/records',
+            builder: (context, state) => const AdminBackupPage(),
           ),
           GoRoute(
             path: '/admin/settings',

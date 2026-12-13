@@ -118,6 +118,13 @@ class _AdminShellState extends ConsumerState<EnhancedAdminShell> {
           Colors.brown,
         ),
         _NavItem(
+          'Backup & Restore',
+          Icons.backup_outlined,
+          Icons.backup_rounded,
+          '/admin/backup',
+          Colors.teal,
+        ),
+        _NavItem(
           'Settings',
           Icons.settings_outlined,
           Icons.settings_rounded,
