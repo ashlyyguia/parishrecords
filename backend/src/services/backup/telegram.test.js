@@ -1,4 +1,4 @@
-const { sendDocument, telegramConfigured, redact, TELEGRAM_MAX_BYTES } = require('./telegram');
+const { sendDocument, telegramConfigured, redact, TELEGRAM_MAX_BYTES, TELEGRAM_TIMEOUT_MS } = require('./telegram');
 
 const TOKEN = '123:secret-token';
 
@@ -55,4 +55,19 @@ test('refuses files over 50 MB without calling Telegram', async () => {
   await expect(sendDocument({ token: TOKEN, chatId: '1', filename: 'f', buffer, fetchImpl }))
     .rejects.toThrow("Backup is larger than Telegram's 50 MB limit");
   expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+test('passes an abort signal so a hung request times out', async () => {
+  expect(TELEGRAM_TIMEOUT_MS).toBe(120000);
+  const fetchImpl = okFetch();
+  await sendDocument({ token: TOKEN, chatId: '1', filename: 'f', buffer: Buffer.from('x'), fetchImpl });
+  expect(fetchImpl.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+});
+
+test('a timeout still surfaces as a redacted request failure', async () => {
+  const fetchImpl = jest.fn(async () => { throw new Error(`The operation was aborted due to timeout /bot${TOKEN}`); });
+  const err = await sendDocument({ token: TOKEN, chatId: '1', filename: 'f', buffer: Buffer.from('x'), fetchImpl })
+    .catch((e) => e);
+  expect(err.message).toMatch(/^Telegram request failed: .*timeout/);
+  expect(err.message).not.toContain(TOKEN);
 });

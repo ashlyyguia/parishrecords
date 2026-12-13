@@ -62,18 +62,18 @@ function createBackupRouter({
       const backup = parseBackup(req.body);
       const db = getDb();
       if (dryRun) {
-        const { counts, total } = planImport(backup, db);
-        return res.json({ dryRun: true, counts, total });
+        const { counts, total, skipped } = planImport(backup, db);
+        return res.json({ dryRun: true, counts, total, skipped });
       }
-      const { counts, total } = await applyImport(db, backup);
+      const { counts, total, skipped } = await applyImport(db, backup);
       await writeBackupAudit(db, {
         user: req.user,
         action: 'backup_import',
         details: `Imported ${total} documents`,
-        values: { total, counts },
+        values: { total, counts, skipped },
         req,
       });
-      return res.json({ dryRun: false, counts, total });
+      return res.json({ dryRun: false, counts, total, skipped });
     } catch (err) {
       if (err instanceof BackupFormatError) return res.status(400).json({ error: err.message });
       console.error('Backup import error:', err);

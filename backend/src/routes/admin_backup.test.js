@@ -52,7 +52,7 @@ test('import dry run counts without writing', async () => {
     .set('Content-Type', 'application/gzip')
     .send(backupFile({ users: [{ id: 'u9', data: { name: 'Z' } }] }));
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ dryRun: true, counts: { users: 1 }, total: 1 });
+  expect(res.body).toEqual({ dryRun: true, counts: { users: 1 }, total: 1, skipped: {} });
   expect(db.docs.size).toBe(0);
 });
 
@@ -73,7 +73,7 @@ test('import dryRun=false writes and audits', async () => {
     .set('Content-Type', 'application/gzip')
     .send(backupFile({ users: [{ id: 'u9', data: { name: 'Z' } }] }));
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ dryRun: false, counts: { users: 1 }, total: 1 });
+  expect(res.body).toEqual({ dryRun: false, counts: { users: 1 }, total: 1, skipped: {} });
   expect(db.docs.get('users/u9')).toEqual({ name: 'Z' });
   expect(db.added.map((a) => a.data.action)).toEqual(['backup_import']);
 });
@@ -129,4 +129,22 @@ test('status reports settings and last run without secrets', async () => {
 test('status defaults when nothing is stored', async () => {
   const res = await request(appWith(admin, new FakeFirestore(), { env: {} })).get('/api/admin/backup/status');
   expect(res.body).toEqual({ telegramConfigured: false, autoBackup: false, backupTime: '02:00', lastRun: null });
+});
+
+test('import reports skipped audit_logs in dry run and real run', async () => {
+  const db = new FakeFirestore({ 'audit_logs/a1': { keep: true } });
+  const file = backupFile({ audit_logs: [{ id: 'a1', data: { keep: false } }], users: [{ id: 'u9', data: {} }] });
+  const dry = await request(appWith(admin, db)).post('/api/admin/backup/import?dryRun=true')
+    .set('Content-Type', 'application/gzip').send(file);
+  expect(dry.body.skipped).toEqual({ audit_logs: 1 });
+  const real = await request(appWith(admin, db)).post('/api/admin/backup/import?dryRun=false')
+    .set('Content-Type', 'application/gzip').send(file);
+  expect(real.body).toEqual({ dryRun: false, counts: { users: 1 }, total: 1, skipped: { audit_logs: 1 } });
+  expect(db.docs.get('audit_logs/a1')).toEqual({ keep: true });
+});
+
+test('dry run rejects invalid ids with 400', async () => {
+  const res = await request(appWith(admin, new FakeFirestore())).post('/api/admin/backup/import?dryRun=true')
+    .set('Content-Type', 'application/gzip').send(backupFile({ users: [{ id: '..', data: {} }] }));
+  expect(res.status).toBe(400);
 });

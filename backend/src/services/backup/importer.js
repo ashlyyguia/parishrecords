@@ -4,16 +4,24 @@ const { BACKUP_FORMAT, BACKUP_VERSION } = require('./exporter');
 
 // Scheduler bookkeeping must never be rolled back by a restore.
 const SKIPPED_DOCS = new Set(['settings/backup_state']);
+// Append-only history: a restore must never overwrite it.
+const SKIPPED_COLLECTIONS = new Set(['audit_logs']);
 
-function parseBackup(buffer) {
+const MAX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
+const RESERVED_ID = /^__.*__$/;
+
+function parseBackup(buffer, { maxBytes = MAX_UNCOMPRESSED_BYTES } = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw new BackupFormatError('The backup file is empty');
   }
   let text;
   try {
     const isGzip = buffer[0] === 0x1f && buffer[1] === 0x8b;
-    text = (isGzip ? zlib.gunzipSync(buffer) : buffer).toString('utf8');
-  } catch (_) {
+    text = (isGzip ? zlib.gunzipSync(buffer, { maxOutputLength: maxBytes }) : buffer).toString('utf8');
+  } catch (err) {
+    if (err && err.code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new BackupFormatError('The backup file is too large to restore');
+    }
     throw new BackupFormatError('The backup file could not be decompressed');
   }
   let obj;
@@ -38,41 +46,58 @@ function parseBackup(buffer) {
 function collectWrites(backup, db) {
   const writes = [];
   const counts = {};
+  const skipped = {};
+  const skip = (key) => { skipped[key] = (skipped[key] || 0) + 1; };
   const walk = (collections, parentPath) => {
     for (const [colId, entries] of Object.entries(collections)) {
       const path = parentPath ? `${parentPath}/${colId}` : colId;
+      if (colId === '' || colId.includes('/') || RESERVED_ID.test(colId)) {
+        throw new BackupFormatError(`Invalid collection id "${colId}"`);
+      }
       if (!Array.isArray(entries)) throw new BackupFormatError(`Collection "${path}" is not a list`);
       for (const entry of entries) {
         const id = entry && entry.id;
-        if (typeof id !== 'string' || id === '' || id.includes('/')) {
+        if (typeof id !== 'string' || id === '' || id.includes('/')
+          || id === '.' || id === '..' || RESERVED_ID.test(id)) {
           throw new BackupFormatError(`A document in "${path}" has an invalid id`);
         }
         if (!entry.data || typeof entry.data !== 'object' || Array.isArray(entry.data)) {
           throw new BackupFormatError(`Document "${path}/${id}" has no data`);
         }
-        if (!SKIPPED_DOCS.has(`${path}/${id}`)) {
-          writes.push({ path, id, data: decodeValue(entry.data, db) });
+        const subs = entry.subcollections;
+        if (subs !== undefined && subs !== null
+          && (typeof subs !== 'object' || Array.isArray(subs))) {
+          throw new BackupFormatError(`Document "${path}/${id}" has invalid subcollections`);
+        }
+        // Decode even skipped docs so a malformed file is rejected up front.
+        const data = decodeValue(entry.data, db);
+        if (!parentPath && SKIPPED_COLLECTIONS.has(path)) {
+          skip(path);
+          continue;
+        }
+        if (SKIPPED_DOCS.has(`${path}/${id}`)) {
+          skip(path);
+        } else {
+          writes.push({ path, id, data });
           counts[path] = (counts[path] || 0) + 1;
         }
-        if (entry.subcollections && typeof entry.subcollections === 'object') {
-          walk(entry.subcollections, `${path}/${id}`);
-        }
+        if (subs) walk(subs, `${path}/${id}`);
       }
     }
   };
   walk(backup.collections, '');
-  return { writes, counts, total: writes.length };
+  return { writes, counts, skipped, total: writes.length };
 }
 
 /** Dry run: what an import would write, without writing. */
 function planImport(backup, db) {
-  const { counts, total } = collectWrites(backup, db);
-  return { counts, total };
+  const { counts, total, skipped } = collectWrites(backup, db);
+  return { counts, total, skipped };
 }
 
 /** Upserts every document in the backup; never deletes. */
 async function applyImport(db, backup, { batchSize = 400 } = {}) {
-  const { writes, counts, total } = collectWrites(backup, db);
+  const { writes, counts, total, skipped } = collectWrites(backup, db);
   let batch = db.batch();
   let pending = 0;
   for (const w of writes) {
@@ -85,7 +110,7 @@ async function applyImport(db, backup, { batchSize = 400 } = {}) {
     }
   }
   if (pending > 0) await batch.commit();
-  return { counts, total };
+  return { counts, total, skipped };
 }
 
-module.exports = { parseBackup, planImport, applyImport, SKIPPED_DOCS };
+module.exports = { parseBackup, planImport, applyImport, SKIPPED_DOCS, SKIPPED_COLLECTIONS, MAX_UNCOMPRESSED_BYTES };

@@ -42,6 +42,7 @@ describe('planImport', () => {
     expect(planImport(backup, new FakeFirestore())).toEqual({
       counts: { users: 2, settings: 1, households: 1, 'households/h1/members': 1 },
       total: 5,
+      skipped: { settings: 1 },
     });
   });
 
@@ -51,12 +52,48 @@ describe('planImport', () => {
     [{ users: [{ id: 'a/b', data: {} }] }, 'A document in "users" has an invalid id'],
     [{ users: [{ id: 'u1', data: 'x' }] }, 'Document "users/u1" has no data'],
     [{ users: [{ id: 'u1', data: { t: { __type: 'zzz' } } }] }, 'Unknown value type "zzz"'],
+    [{ '': [] }, 'Invalid collection id ""'],
+    [{ 'a/b': [] }, 'Invalid collection id "a/b"'],
+    [{ __name__: [] }, 'Invalid collection id "__name__"'],
+    [{ users: [{ id: '.', data: {} }] }, 'A document in "users" has an invalid id'],
+    [{ users: [{ id: '..', data: {} }] }, 'A document in "users" has an invalid id'],
+    [{ users: [{ id: '__x__', data: {} }] }, 'A document in "users" has an invalid id'],
+    [{ users: [{ id: 'u1', data: {}, subcollections: [] }] }, 'Document "users/u1" has invalid subcollections'],
+    [{ users: [{ id: 'u1', data: {}, subcollections: 'x' }] }, 'Document "users/u1" has invalid subcollections'],
+    [{ users: [{ id: 'u1', data: { g: { __type: 'geopoint', lat: 'a', lng: 1 } } }] }, 'Invalid geopoint'],
   ])('rejects malformed content %#', (collections, message) => {
     expect(() => planImport(backupWith(collections), new FakeFirestore())).toThrow(new BackupFormatError(message));
   });
 });
 
+test('planImport skips the whole audit_logs collection and reports it', () => {
+  const backup = backupWith({
+    audit_logs: [{ id: 'a1', data: { x: 1 } }, { id: 'a2', data: { x: 2 } }],
+    users: [{ id: 'u1', data: {} }],
+  });
+  expect(planImport(backup, new FakeFirestore())).toEqual({
+    counts: { users: 1 }, total: 1, skipped: { audit_logs: 2 },
+  });
+});
+
+describe('parseBackup size cap', () => {
+  test('rejects a gzip that inflates past the cap', () => {
+    const big = toGzip(backupWith({ users: [{ id: 'u', data: { pad: 'x'.repeat(5000) } }] }));
+    expect(() => parseBackup(big, { maxBytes: 100 }))
+      .toThrow(new BackupFormatError('The backup file is too large to restore'));
+    expect(parseBackup(big).format).toBe('parishrecord-backup');
+  });
+});
+
 describe('applyImport', () => {
+  test('never writes audit_logs', async () => {
+    const db = new FakeFirestore({ 'audit_logs/a1': { keep: true } });
+    const backup = backupWith({ audit_logs: [{ id: 'a1', data: { keep: false } }], users: [{ id: 'u1', data: {} }] });
+    const result = await applyImport(db, backup);
+    expect(result.skipped).toEqual({ audit_logs: 1 });
+    expect(db.docs.get('audit_logs/a1')).toEqual({ keep: true });
+  });
+
   test('upserts in batches, keeps other docs, decodes values', async () => {
     const db = new FakeFirestore({
       'users/u1': { name: 'Old', extra: true },
@@ -74,7 +111,11 @@ describe('applyImport', () => {
 
     const result = await applyImport(db, backup, { batchSize: 2 });
 
-    expect(result).toEqual({ counts: { users: 3, households: 1, 'households/h1/members': 1 }, total: 5 });
+    expect(result).toEqual({
+      counts: { users: 3, households: 1, 'households/h1/members': 1 },
+      total: 5,
+      skipped: { settings: 1 },
+    });
     expect(db.commits).toEqual([2, 2, 1]);
     expect(db.docs.get('users/u1').name).toBe('New');
     expect(db.docs.get('users/u1').extra).toBeUndefined();

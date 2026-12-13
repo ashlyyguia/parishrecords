@@ -75,3 +75,26 @@ describe('decodeValue', () => {
     expect(() => decodeValue({ __type: 'timestamp', value: 'nope' }, fakeDb)).toThrow(BackupFormatError);
   });
 });
+
+describe('decodeValue validation', () => {
+  test.each([
+    [{ __type: 'geopoint', lat: NaN, lng: 1 }, 'Invalid geopoint'],
+    [{ __type: 'geopoint', lat: null, lng: 1 }, 'Invalid geopoint'],
+    [{ __type: 'geopoint', lat: 'x', lng: 1 }, 'Invalid geopoint'],
+    [{ __type: 'geopoint', lat: 91, lng: 0 }, 'Invalid geopoint'],
+    [{ __type: 'geopoint', lat: 0, lng: -181 }, 'Invalid geopoint'],
+    [{ __type: 'ref' }, 'Invalid reference "undefined"'],
+    [{ __type: 'ref', path: '' }, 'Invalid reference ""'],
+    [{ __type: 'ref', path: 'users' }, 'Invalid reference "users"'],
+    [{ __type: 'ref', path: 'a/b/c' }, 'Invalid reference "a/b/c"'],
+    [{ __type: 'bytes' }, 'Invalid bytes value'],
+    [{ __type: 'bytes', base64: 5 }, 'Invalid bytes value'],
+  ])('rejects %j', (value, message) => {
+    expect(() => decodeValue(value, fakeDb)).toThrow(new BackupFormatError(message));
+  });
+
+  test('accepts boundary geopoints and even-segment refs', () => {
+    expect(decodeValue({ __type: 'geopoint', lat: -90, lng: 180 }, fakeDb).longitude).toBe(180);
+    expect(decodeValue({ __type: 'ref', path: 'a/b/c/d' }, fakeDb)).toEqual({ refPath: 'a/b/c/d' });
+  });
+});

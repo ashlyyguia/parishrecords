@@ -51,12 +51,29 @@ function decodeValue(v, db) {
         if (Number.isNaN(d.getTime())) throw new BackupFormatError(`Invalid timestamp "${v.value}"`);
         return Timestamp.fromDate(d);
       }
-      case 'geopoint':
-        return new GeoPoint(Number(v.lat), Number(v.lng));
-      case 'ref':
-        return db.doc(String(v.path));
+      case 'geopoint': {
+        const lat = typeof v.lat === 'number' ? v.lat : NaN;
+        const lng = typeof v.lng === 'number' ? v.lng : NaN;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)
+          || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+          throw new BackupFormatError('Invalid geopoint');
+        }
+        return new GeoPoint(lat, lng);
+      }
+      case 'ref': {
+        const path = v.path;
+        if (typeof path !== 'string' || path === '') {
+          throw new BackupFormatError(`Invalid reference "${path}"`);
+        }
+        const segments = path.split('/');
+        if (segments.length % 2 !== 0 || segments.some((s) => s === '')) {
+          throw new BackupFormatError(`Invalid reference "${path}"`);
+        }
+        return db.doc(path);
+      }
       case 'bytes':
-        return Buffer.from(String(v.base64 || ''), 'base64');
+        if (typeof v.base64 !== 'string') throw new BackupFormatError('Invalid bytes value');
+        return Buffer.from(v.base64, 'base64');
       case 'map':
         return decodeMap(v.value, db);
       default:

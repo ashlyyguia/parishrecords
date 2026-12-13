@@ -1,5 +1,6 @@
 // Telegram bots can send documents up to 50 MB.
 const TELEGRAM_MAX_BYTES = 50 * 1024 * 1024;
+const TELEGRAM_TIMEOUT_MS = 120000;
 
 function telegramConfigured(env = process.env) {
   return !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
@@ -23,7 +24,9 @@ async function sendDocument({ token, chatId, filename, buffer, caption, fetchImp
   let res;
   let body;
   try {
-    res = await fetchImpl(`https://api.telegram.org/bot${token}/sendDocument`, { method: 'POST', body: form });
+    res = await fetchImpl(`https://api.telegram.org/bot${token}/sendDocument`, {
+      method: 'POST', body: form, signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
+    });
     body = await res.json().catch(() => null);
   } catch (err) {
     throw new Error(redact(`Telegram request failed: ${err && err.message ? err.message : err}`, token));
@@ -35,4 +38,4 @@ async function sendDocument({ token, chatId, filename, buffer, caption, fetchImp
   return body.result;
 }
 
-module.exports = { sendDocument, telegramConfigured, redact, TELEGRAM_MAX_BYTES };
+module.exports = { sendDocument, telegramConfigured, redact, TELEGRAM_MAX_BYTES, TELEGRAM_TIMEOUT_MS };
