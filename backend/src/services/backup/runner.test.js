@@ -46,3 +46,13 @@ test('toRunView maps stored state for the API', () => {
   expect(toRunView({ last_run_at: 'T', last_trigger: 'manual', last_status: 'error', last_error: 'e', last_total: null, last_size_bytes: null }))
     .toEqual({ at: 'T', trigger: 'manual', status: 'error', error: 'e', total: null, sizeBytes: null });
 });
+
+test('a Firestore quota error is recorded as a plain message', async () => {
+  const db = new FakeFirestore();
+  db.listCollections = async () => {
+    throw Object.assign(new Error('Total timeout ... 8 RESOURCE_EXHAUSTED: Quota exceeded.'), { code: 4 });
+  };
+  const state = await runTelegramBackup(db, { trigger: 'manual', env, now, fetchImpl: jest.fn() });
+  expect(state.last_status).toBe('error');
+  expect(state.last_error).toMatch(/^Firestore's daily read limit has been reached/);
+});

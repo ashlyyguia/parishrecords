@@ -15,34 +15,48 @@ async function claimToday(db, today) {
   });
 }
 
-async function tick({ db, env = process.env, now = new Date(), fetchImpl, projectId = null }) {
+// Firestore reads count against a daily quota, so a tick reads as little as
+// it can: nothing once this instance knows today's backup is taken (`memo`),
+// otherwise settings/app first and backup_state only when the time has come.
+async function tick({ db, env = process.env, now = new Date(), fetchImpl, projectId = null, memo = {} }) {
   if (!telegramConfigured(env)) return 'not_configured';
-  const [settingsSnap, stateSnap] = await Promise.all([
-    db.collection('settings').doc('app').get(),
-    db.collection('settings').doc('backup_state').get(),
-  ]);
+  const today = manilaParts(now).date;
+  if (memo.doneDate === today) return 'not_due';
+
+  const settingsSnap = await db.collection('settings').doc('app').get();
   const settings = settingsSnap.exists ? settingsSnap.data() || {} : {};
-  const state = stateSnap.exists ? stateSnap.data() || {} : {};
   const autoBackup = settings.auto_backup === true || settings.autoBackup === true;
-  if (!isDue({ now, autoBackup, backupTime: settings.backup_time, claimedDate: state.claimed_date })) {
+  if (!isDue({ now, autoBackup, backupTime: settings.backup_time, claimedDate: null })) return 'not_due';
+
+  const stateSnap = await db.collection('settings').doc('backup_state').get();
+  const state = stateSnap.exists ? stateSnap.data() || {} : {};
+  if (state.claimed_date === today) {
+    memo.doneDate = today;
     return 'not_due';
   }
-  if (!(await claimToday(db, manilaParts(now).date))) return 'already_claimed';
+  if (!(await claimToday(db, today))) {
+    memo.doneDate = today;
+    return 'already_claimed';
+  }
+  memo.doneDate = today;
   await runTelegramBackup(db, { trigger: 'schedule', env, now, fetchImpl, projectId });
   return 'ran';
 }
 
-function startBackupScheduler({ getDb, env = process.env, intervalMs = 60000, projectId = null, logger = console }) {
+const DEFAULT_INTERVAL_MS = 5 * 60000;
+
+function startBackupScheduler({ getDb, env = process.env, intervalMs = DEFAULT_INTERVAL_MS, projectId = null, logger = console }) {
   if (!telegramConfigured(env)) {
     logger.log('[backup] Telegram not configured; automatic backups are off');
     return null;
   }
   let running = false;
+  const memo = {};
   const run = async () => {
     if (running) return;
     running = true;
     try {
-      await tick({ db: getDb(), env, projectId });
+      await tick({ db: getDb(), env, projectId, memo });
     } catch (err) {
       logger.error('[backup] scheduler tick failed:', err && err.message ? err.message : err);
     } finally {

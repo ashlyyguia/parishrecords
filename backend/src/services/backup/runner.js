@@ -2,6 +2,7 @@ const { buildBackup, toGzip } = require('./exporter');
 const { backupFilename, manilaParts } = require('./time');
 const { sendDocument, redact } = require('./telegram');
 const { writeBackupAudit } = require('./audit');
+const { QUOTA_MESSAGE, isQuotaError } = require('./quota');
 
 /** Builds a backup, sends it to Telegram, and records the outcome in settings/backup_state. */
 async function runTelegramBackup(db, { trigger, env = process.env, now = new Date(), fetchImpl, projectId = null, user = null }) {
@@ -24,7 +25,9 @@ async function runTelegramBackup(db, { trigger, env = process.env, now = new Dat
   } catch (err) {
     outcome = {
       last_status: 'error',
-      last_error: redact(err && err.message ? err.message : String(err), token),
+      last_error: isQuotaError(err)
+        ? QUOTA_MESSAGE
+        : redact(err && err.message ? err.message : String(err), token),
       last_total: null,
       last_size_bytes: null,
     };

@@ -148,3 +148,19 @@ test('dry run rejects invalid ids with 400', async () => {
     .set('Content-Type', 'application/gzip').send(backupFile({ users: [{ id: '..', data: {} }] }));
   expect(res.status).toBe(400);
 });
+
+test('a Firestore quota error is reported plainly as 503', async () => {
+  const quota = Object.assign(new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.'), { code: 8 });
+  const db = new FakeFirestore();
+  db.collection = () => { throw quota; };
+  db.listCollections = async () => { throw quota; };
+  const app = appWith(admin, db);
+  for (const res of [
+    await request(app).get('/api/admin/backup/status'),
+    await request(app).get('/api/admin/backup/export'),
+    await request(app).post('/api/admin/backup/telegram'),
+  ]) {
+    expect(res.status).toBe(503);
+    expect(res.body.error).toMatch(/daily read limit/);
+  }
+});

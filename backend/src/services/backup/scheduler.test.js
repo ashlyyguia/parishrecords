@@ -70,3 +70,56 @@ test('startBackupScheduler ticks on an interval', () => {
     jest.useRealTimers();
   }
 });
+
+function countingDb(seed) {
+  const db = new FakeFirestore(seed);
+  db.reads = 0;
+  const realCollection = db.collection.bind(db);
+  db.collection = (name) => {
+    const col = realCollection(name);
+    const realDoc = col.doc.bind(col);
+    col.doc = (id) => {
+      const ref = realDoc(id);
+      const realGet = ref.get.bind(ref);
+      ref.get = async () => { db.reads += 1; return realGet(); };
+      return ref;
+    };
+    return col;
+  };
+  return db;
+}
+
+test('before the backup time only settings/app is read', async () => {
+  const db = countingDb({ 'settings/app': { auto_backup: true, backup_time: '03:00' } });
+  expect(await tick({ db, env, now: at0200, fetchImpl: okFetch(), memo: {} })).toBe('not_due');
+  expect(db.reads).toBe(1);
+});
+
+test('once today is done, later ticks that day read nothing', async () => {
+  const db = countingDb({ 'settings/app': { auto_backup: true, backup_time: '02:00' } });
+  const memo = {};
+  const fetchImpl = okFetch();
+  expect(await tick({ db, env, now: at0200, fetchImpl, memo })).toBe('ran');
+  db.reads = 0;
+  expect(await tick({ db, env, now: new Date(at0200.getTime() + 3600000), fetchImpl, memo })).toBe('not_due');
+  expect(db.reads).toBe(0);
+  // Next Manila day it checks again.
+  const nextDay = new Date(at0200.getTime() + 24 * 3600000);
+  expect(await tick({ db, env, now: nextDay, fetchImpl, memo })).toBe('ran');
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+});
+
+test('the scheduler checks every 5 minutes by default', async () => {
+  jest.useFakeTimers();
+  try {
+    const getDb = jest.fn(() => new FakeFirestore());
+    const handle = startBackupScheduler({ getDb, env, logger: { log: jest.fn(), error: jest.fn() } });
+    await jest.advanceTimersByTimeAsync(4 * 60000);
+    expect(getDb).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(60000);
+    expect(getDb).toHaveBeenCalledTimes(2);
+    clearInterval(handle);
+  } finally {
+    jest.useRealTimers();
+  }
+});

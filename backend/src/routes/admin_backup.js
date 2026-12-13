@@ -10,6 +10,7 @@ const { telegramConfigured } = require('../services/backup/telegram');
 const { normalizeBackupTime } = require('../services/backup/schedule');
 const { runTelegramBackup, toRunView } = require('../services/backup/runner');
 const { writeBackupAudit } = require('../services/backup/audit');
+const { QUOTA_MESSAGE, isQuotaError } = require('../services/backup/quota');
 
 function defaultProjectId() {
   try {
@@ -17,6 +18,15 @@ function defaultProjectId() {
   } catch (_) {
     return process.env.FIREBASE_PROJECT_ID || null;
   }
+}
+
+function sendFailure(res, err, label, fallback) {
+  if (isQuotaError(err)) {
+    console.error(`${label}: Firestore quota exceeded`);
+    return res.status(503).json({ error: QUOTA_MESSAGE });
+  }
+  console.error(`${label}:`, err && err.message ? err.message : err);
+  return res.status(500).json({ error: fallback });
 }
 
 /**
@@ -51,8 +61,7 @@ function createBackupRouter({
       res.set('Access-Control-Expose-Headers', 'Content-Disposition');
       return res.send(buffer);
     } catch (err) {
-      console.error('Backup export error:', err);
-      return res.status(500).json({ error: 'Failed to export backup' });
+      return sendFailure(res, err, 'Backup export error', 'Failed to export backup');
     }
   });
 
@@ -76,8 +85,7 @@ function createBackupRouter({
       return res.json({ dryRun: false, counts, total, skipped });
     } catch (err) {
       if (err instanceof BackupFormatError) return res.status(400).json({ error: err.message });
-      console.error('Backup import error:', err);
-      return res.status(500).json({ error: 'Failed to import backup' });
+      return sendFailure(res, err, 'Backup import error', 'Failed to import backup');
     }
   });
 
@@ -91,8 +99,7 @@ function createBackupRouter({
       if (state.last_status !== 'success') return res.status(502).json({ error: state.last_error, run });
       return res.json(run);
     } catch (err) {
-      console.error('Backup telegram error:', err && err.message ? err.message : err);
-      return res.status(500).json({ error: 'Failed to send backup' });
+      return sendFailure(res, err, 'Backup telegram error', 'Failed to send backup');
     }
   });
 
@@ -111,8 +118,7 @@ function createBackupRouter({
         lastRun: toRunView(stateSnap.exists ? stateSnap.data() : null),
       });
     } catch (err) {
-      console.error('Backup status error:', err);
-      return res.status(500).json({ error: 'Failed to load backup status' });
+      return sendFailure(res, err, 'Backup status error', 'Failed to load backup status');
     }
   });
 
