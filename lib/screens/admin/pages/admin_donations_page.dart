@@ -1158,7 +1158,7 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
           _searching = false;
         });
       } catch (_) {
-        if (!mounted) return;
+        if (!mounted || _searchCtrl.text.trim() != q) return;
         setState(() {
           _matches = const [];
           _searching = false;
@@ -1173,6 +1173,9 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
       _linked = m;
       _matches = const [];
       _searchCtrl.clear();
+      _debounce?.cancel();
+      _searching = false;
+      _searchError = null;
       if (_donorCtrl.text.trim().isEmpty) _donorCtrl.text = m.label;
     });
   }

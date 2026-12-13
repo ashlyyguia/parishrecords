@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../providers/user_providers.dart' show currentUidProvider;
 import '../../services/donations_repository.dart';
 import '../../widgets/app_loading.dart';
 
 final _myDonationsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  ref.watch(currentUidProvider);
   return DonationsRepository().listMine(limit: 100);
 });
 

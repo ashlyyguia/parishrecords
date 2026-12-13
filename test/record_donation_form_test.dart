@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parishrecord/screens/admin/pages/admin_donations_page.dart';
@@ -112,5 +114,69 @@ void main() {
 
     expect(result!['parishionerId'], isNull);
     expect(result['amount'], 50.0);
+  });
+
+  testWidgets('stale failing search does not wipe newer results',
+      (tester) async {
+    final pending = <String, Completer<List<ParishionerMatch>>>{};
+    await _openForm(tester, (q) {
+      final c = Completer<List<ParishionerMatch>>();
+      pending[q] = c;
+      return c.future;
+    }, () async {
+      final field = find.byKey(const ValueKey('parishioner-search'));
+      await tester.enterText(field, 'mar');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.enterText(field, 'mari');
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(pending.keys, containsAll(['mar', 'mari']));
+
+      pending['mari']!.complete([maria]);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('parishioner-option-u1')), findsOneWidget);
+
+      pending['mar']!.completeError(Exception('late failure'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('parishioner-option-u1')), findsOneWidget);
+      expect(find.text("Couldn't search accounts"), findsNothing);
+    });
+  });
+
+  testWidgets('linking while a search is in flight leaves no stuck spinner',
+      (tester) async {
+    final pending = <String, Completer<List<ParishionerMatch>>>{};
+    await _openForm(tester, (q) {
+      final c = Completer<List<ParishionerMatch>>();
+      pending[q] = c;
+      return c.future;
+    }, () async {
+      final field = find.byKey(const ValueKey('parishioner-search'));
+      await tester.enterText(field, 'mar');
+      await tester.pump(const Duration(milliseconds: 350));
+      pending['mar']!.complete([maria]);
+      await tester.pumpAndSettle();
+
+      // A second search is now in flight while the first result is shown.
+      await tester.enterText(field, 'mari');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.byKey(const ValueKey('parishioner-option-u1')));
+      await tester.pumpAndSettle();
+
+      // The in-flight request resolves after linking, then the user unlinks.
+      pending['mari']!.complete([maria]);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parishioner-clear')));
+      // pump (not pumpAndSettle): a stuck spinner animates forever.
+      await tester.pump();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('parishioner-search')),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+    });
   });
 }
