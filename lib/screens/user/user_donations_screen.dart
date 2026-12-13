@@ -7,9 +7,12 @@ import '../../providers/user_providers.dart' show currentUidProvider;
 import '../../services/donations_repository.dart';
 import '../../widgets/app_loading.dart';
 
-final _myDonationsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
+/// Live list of donations linked to the signed-in parishioner, so a donation
+/// finance records shows up here without a manual refresh.
+final _myDonationsProvider =
+    StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   ref.watch(currentUidProvider);
-  return DonationsRepository().listMine(limit: 100);
+  return DonationsRepository().watchMine(limit: 100);
 });
 
 class UserDonationsScreen extends ConsumerWidget {

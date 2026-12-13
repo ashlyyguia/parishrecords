@@ -69,22 +69,31 @@ class DonationsRepository {
     );
   }
 
-  /// Donations finance/admin recorded and linked to the signed-in
-  /// parishioner, newest first.
-  Future<List<Map<String, dynamic>>> listMine({int limit = 100}) async {
-    final uid = _requireUid();
+  /// Orders donation rows by `created_at` (a [DateTime]), newest first.
+  /// Rows without a date are kept.
+  static List<Map<String, dynamic>> sortNewestFirst(
+    List<Map<String, dynamic>> rows,
+  ) {
+    final sorted = [...rows];
+    sorted.sort((a, b) {
+      final da = a['created_at'];
+      final db = b['created_at'];
+      if (da is DateTime && db is DateTime) return db.compareTo(da);
+      if (da is DateTime) return -1;
+      if (db is DateTime) return 1;
+      return 0;
+    });
+    return sorted;
+  }
 
-    final snap = await _firestore
-        .collection('donations')
-        .where('parishioner_id', isEqualTo: uid)
-        .limit(limit)
-        .get()
-        .timeout(
-          _timeout,
-          onTimeout: () =>
-              throw TimeoutException('Donations request timed out'),
-        );
+  Query<Map<String, dynamic>> _mineQuery(String uid, int limit) => _firestore
+      .collection('donations')
+      .where('parishioner_id', isEqualTo: uid)
+      .limit(limit);
 
+  static List<Map<String, dynamic>> _mineRows(
+    QuerySnapshot<Map<String, dynamic>> snap,
+  ) {
     final rows = snap.docs.map((doc) {
       final data = doc.data();
       data['donation_id'] = doc.id;
@@ -94,14 +103,27 @@ class DonationsRepository {
       }
       return data;
     }).toList();
+    return sortNewestFirst(rows);
+  }
 
-    rows.sort((a, b) {
-      final da = a['created_at'];
-      final db = b['created_at'];
-      if (da is DateTime && db is DateTime) return db.compareTo(da);
-      return 0;
-    });
-    return rows;
+  /// Donations finance/admin recorded and linked to the signed-in
+  /// parishioner, newest first.
+  Future<List<Map<String, dynamic>>> listMine({int limit = 100}) async {
+    final uid = _requireUid();
+
+    final snap = await _mineQuery(uid, limit).get().timeout(
+          _timeout,
+          onTimeout: () =>
+              throw TimeoutException('Donations request timed out'),
+        );
+    return _mineRows(snap);
+  }
+
+  /// Live version of [listMine]: emits again whenever finance/admin records,
+  /// edits or removes a donation linked to the signed-in parishioner.
+  Stream<List<Map<String, dynamic>>> watchMine({int limit = 100}) {
+    final uid = _requireUid();
+    return _mineQuery(uid, limit).snapshots().map(_mineRows);
   }
 
   Future<List<Map<String, dynamic>>> list({int limit = 200}) async {
