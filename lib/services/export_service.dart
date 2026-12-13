@@ -72,6 +72,24 @@ class ExportService {
     }
   }
 
+  /// Saves arbitrary bytes: a browser download on web, a file in Downloads
+  /// (or app documents) elsewhere.
+  static Future<void> saveBytes(
+    Uint8List bytes,
+    String filename, {
+    String mimeType = 'application/octet-stream',
+  }) async {
+    if (kIsWeb) {
+      final blob = html.Blob([bytes], mimeType);
+      final url = html.Url.createObjectUrlFromBlob(blob);
+      (html.AnchorElement(href: url)..setAttribute('download', filename)).click();
+      html.Url.revokeObjectUrl(url);
+    } else {
+      final path = await _defaultPath(filename);
+      await File(path).writeAsBytes(bytes);
+    }
+  }
+
   /// Generic list-to-PDF export, styled with the app theme via ReportPdfService.
   /// Column headers are prettified ("created_at" -> "Created at") and dates
   /// are formatted; for purpose-built reports call ReportPdfService directly.
