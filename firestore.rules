@@ -370,6 +370,7 @@
         // Signed-in parishioner: donation tied to their account.
         allow create: if isSignedIn()
           && request.resource.data.donor_id == request.auth.uid
+          && (!('parishioner_id' in request.resource.data) || isFinance())
           && request.resource.data.reconciled == false
           && request.resource.data.amount is number
           && (
@@ -383,6 +384,7 @@
 
         // Public landing GCash donate (no login required).
         allow create: if request.resource.data.guest_donation == true
+          && !('parishioner_id' in request.resource.data)
           && request.resource.data.source == 'online'
           && request.resource.data.reconciled == false
           && request.resource.data.amount is number
