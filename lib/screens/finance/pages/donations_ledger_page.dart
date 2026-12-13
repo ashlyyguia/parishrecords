@@ -141,16 +141,22 @@ class _DonationsLedgerPageState extends ConsumerState<DonationsLedgerPage> {
     );
     if (result == null) return;
     try {
-      await ref.read(donationsRepositoryProvider).createManualCashDonation(
-            amount: (result['amount'] as num).toDouble(),
-            campaign: result['campaign']?.toString(),
-            donorName: result['donorName']?.toString(),
-            anonymous: result['anonymous'] == true,
-            createdAt: result['date'] as DateTime?,
-          );
+      final saved =
+          await ref.read(donationsRepositoryProvider).createManualCashDonation(
+                amount: (result['amount'] as num).toDouble(),
+                campaign: result['campaign']?.toString(),
+                donorName: result['donorName']?.toString(),
+                anonymous: result['anonymous'] == true,
+                createdAt: result['date'] as DateTime?,
+                parishionerId: result['parishionerId']?.toString(),
+                parishionerName: result['parishionerName']?.toString(),
+              );
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Donation recorded.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(saved.parishionerNotifyFailed
+            ? "Donation saved, but the parishioner couldn't be notified."
+            : 'Donation recorded.'),
+      ));
       ref.invalidate(donationsStreamProvider(200));
     } catch (e) {
       if (!mounted) return;

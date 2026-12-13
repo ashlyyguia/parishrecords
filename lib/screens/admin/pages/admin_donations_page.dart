@@ -1,4 +1,5 @@
 // ignore_for_file: use_build_context_synchronously
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import '../../../utils/record_date_filter.dart';
 import '../../../widgets/app_loading.dart';
 import '../../../widgets/record_date_range_filters.dart';
 import '../../../services/donations_repository.dart';
+import '../../../services/parishioner_search_service.dart';
 import '../../../utils/donation_display.dart';
 import '../widgets/finance_module_design.dart' hide formatPaymentMethod;
 import '../../../services/report_pdf_service.dart';
@@ -103,17 +105,21 @@ class _AdminDonationsPageState extends ConsumerState<AdminDonationsPage> {
     );
     if (result != null) {
       try {
-        await DonationsRepository().createManualCashDonation(
+        final saved = await DonationsRepository().createManualCashDonation(
           amount: (result['amount'] as num).toDouble(),
           campaign: result['campaign']?.toString(),
           donorName: result['donorName']?.toString(),
           anonymous: result['anonymous'] == true,
           createdAt: result['date'] as DateTime?,
+          parishionerId: result['parishionerId']?.toString(),
+          parishionerName: result['parishionerName']?.toString(),
         );
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Donation recorded.')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(saved.parishionerNotifyFailed
+                ? "Donation saved, but the parishioner couldn't be notified."
+                : 'Donation recorded.'),
+          ));
           setState(() => _refreshKey++);
         }
       } catch (e) {
@@ -1101,7 +1107,11 @@ class _DonationsDataTable extends StatelessWidget {
 
 // ── Record Donation Form ─────────────────────────────────────────────────────
 class RecordDonationForm extends StatefulWidget {
-  const RecordDonationForm({super.key});
+  const RecordDonationForm({super.key, this.searchParishioners});
+
+  /// Account search; defaults to the backend search. Injected in tests.
+  final ParishionerSearch? searchParishioners;
+
   @override
   State<RecordDonationForm> createState() => _RecordDonationFormState();
 }
@@ -1114,9 +1124,65 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
   String _category = kDonationCategories.first;
   DateTime _selectedDate = DateTime.now();
   bool _anonymous = false;
+  final _searchCtrl = TextEditingController();
+  Timer? _debounce;
+  List<ParishionerMatch> _matches = const [];
+  ParishionerMatch? _linked;
+  bool _searching = false;
+  String? _searchError;
+
+  late final ParishionerSearch _search =
+      widget.searchParishioners ?? ParishionerSearchService().search;
+
+  void _onSearchChanged(String text) {
+    _debounce?.cancel();
+    final q = text.trim();
+    if (q.length < ParishionerSearchService.minQueryLength) {
+      setState(() {
+        _matches = const [];
+        _searching = false;
+        _searchError = null;
+      });
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 300), () async {
+      setState(() {
+        _searching = true;
+        _searchError = null;
+      });
+      try {
+        final found = await _search(q);
+        if (!mounted || _searchCtrl.text.trim() != q) return;
+        setState(() {
+          _matches = found;
+          _searching = false;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _matches = const [];
+          _searching = false;
+          _searchError = "Couldn't search accounts";
+        });
+      }
+    });
+  }
+
+  void _link(ParishionerMatch m) {
+    setState(() {
+      _linked = m;
+      _matches = const [];
+      _searchCtrl.clear();
+      if (_donorCtrl.text.trim().isEmpty) _donorCtrl.text = m.label;
+    });
+  }
+
+  void _unlink() => setState(() => _linked = null);
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
     _donorCtrl.dispose();
     _amountCtrl.dispose();
     super.dispose();
@@ -1144,6 +1210,8 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
       'method': 'cash',
       'anonymous': _anonymous || name.isEmpty,
       'date': _selectedDate,
+      'parishionerId': _linked?.id,
+      'parishionerName': _linked?.label,
     });
   }
 
@@ -1169,7 +1237,73 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
             ),
           ),
           const SizedBox(height: 14),
+          if (_linked == null)
+            TextField(
+              key: const ValueKey('parishioner-search'),
+              controller: _searchCtrl,
+              onChanged: _onSearchChanged,
+              decoration: InputDecoration(
+                labelText: 'Parishioner account (optional)',
+                helperText: 'Link to notify them and add it to their history',
+                errorText: _searchError,
+                prefixIcon: const Icon(Icons.person_search_rounded),
+                suffixIcon: _searching
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : null,
+                border: const OutlineInputBorder(),
+              ),
+            )
+          else
+            InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Parishioner account',
+                prefixIcon: Icon(Icons.verified_user_rounded),
+                border: OutlineInputBorder(),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${_linked!.label} · ${_linked!.email}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('parishioner-clear'),
+                    tooltip: 'Unlink account',
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: _unlink,
+                  ),
+                ],
+              ),
+            ),
+          if (_linked == null && _matches.isNotEmpty)
+            Card(
+              margin: const EdgeInsets.only(top: 4),
+              child: Column(
+                children: [
+                  for (final m in _matches)
+                    ListTile(
+                      key: ValueKey('parishioner-option-${m.id}'),
+                      dense: true,
+                      leading: const Icon(Icons.person_outline_rounded),
+                      title: Text(m.label),
+                      subtitle: Text(m.email),
+                      onTap: () => _link(m),
+                    ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 14),
           TextFormField(
+            key: const ValueKey('donor-name'),
             controller: _donorCtrl,
             decoration: const InputDecoration(
               labelText: 'Donor name',
@@ -1179,6 +1313,7 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
           ),
           const SizedBox(height: 14),
           TextFormField(
+            key: const ValueKey('donation-amount'),
             controller: _amountCtrl,
             decoration: const InputDecoration(
               labelText: 'Amount *',
@@ -1230,6 +1365,7 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
           SizedBox(
             width: double.infinity,
             child: FilledButton(
+              key: const ValueKey('save-donation'),
               onPressed: _submit,
               style: FilledButton.styleFrom(
                 backgroundColor: accent,
