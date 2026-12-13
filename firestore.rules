@@ -170,8 +170,16 @@
         allow get: if docId != 'certificate_signature';
         allow list: if isAdmin() || isFinance();
         allow create: if isAdmin() && (docId == 'app' || docId == 'certificate_fees' || docId == 'barangays');
+        // settings/app: theme toggle plus the Settings page (language, timezone,
+        // notifications, automatic backup). Backup fields are type-checked.
         allow update: if isAdmin() && docId == 'app'
-          && request.resource.data.diff(resource.data).changedKeys().hasOnly(['themeMode','updatedAt']);
+          && request.resource.data.diff(resource.data).changedKeys().hasOnly([
+            'themeMode','updatedAt','updated_at','language','timezone','notify',
+            'auto_backup','backup_time'])
+          && (!('auto_backup' in request.resource.data) || request.resource.data.auto_backup is bool)
+          && (!('backup_time' in request.resource.data)
+              || (request.resource.data.backup_time is string
+                  && request.resource.data.backup_time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')));
         allow update: if isAdmin() && docId == 'certificate_fees';
         // Barangay list for household forms (see BarangayRepository).
         allow update: if isAdmin() && docId == 'barangays';
