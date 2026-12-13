@@ -72,6 +72,13 @@ class _UserShellState extends ConsumerState<UserShell> {
       Colors.orange,
     ),
     _NavItem(
+      'My Donations',
+      Icons.volunteer_activism_outlined,
+      Icons.volunteer_activism_rounded,
+      '/user/donations',
+      Colors.pink,
+    ),
+    _NavItem(
       'Sacraments',
       Icons.church_outlined,
       Icons.church_rounded,

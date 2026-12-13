@@ -36,13 +36,18 @@ String dashboardRouteForRole(String? role) {
   }
 }
 
-/// Donations ledger for finance/admin.
+/// Donations page for a role: the ledger for finance/admin, the personal
+/// history for parishioners.
 String? donationsRouteForRole(String? role) {
   switch ((role ?? '').trim().toLowerCase()) {
     case 'finance':
       return '/finance/donations';
     case 'admin':
       return '/admin/donations';
+    case 'parishioner':
+    case 'user':
+    case '':
+      return '/user/donations';
     default:
       return null;
   }

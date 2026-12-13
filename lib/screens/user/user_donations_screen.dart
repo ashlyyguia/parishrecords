@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../services/donations_repository.dart';
 import '../../widgets/app_loading.dart';
@@ -76,7 +77,7 @@ class UserDonationsScreen extends ConsumerWidget {
                         ?.copyWith(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
                     Text(
-                      'Your donation history will appear here.\nClick "Donate Now" to get started.',
+                      'Donations the parish office records for you will appear here.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                     ),
@@ -155,7 +156,10 @@ class UserDonationsScreen extends ConsumerWidget {
                       final d = rows[i];
                       final amount = (d['amount'] is num) ? (d['amount'] as num).toDouble() : 0.0;
                       final method = (d['payment_method'] ?? d['method'] ?? 'cash').toString();
-                      final date = (d['created_at'] ?? d['date'] ?? '').toString();
+                      final created = d['created_at'];
+                      final date = created is DateTime
+                          ? DateFormat('MMM d, yyyy').format(created)
+                          : '';
                       final campaign = (d['campaign'] ?? '').toString();
                       final isReconciled = d['reconciled'] == true;
 
@@ -202,7 +206,7 @@ class UserDonationsScreen extends ConsumerWidget {
                                           Icon(Icons.calendar_today_outlined, size: 14,
                                               color: cs.onSurfaceVariant),
                                           const SizedBox(width: 4),
-                                          Text(date.length > 10 ? date.substring(0, 10) : date,
+                                          Text(date,
                                               style: theme.textTheme.bodySmall
                                                   ?.copyWith(color: cs.onSurfaceVariant)),
                                         ],
