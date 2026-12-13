@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -14,10 +13,18 @@ class BackupDownload {
 }
 
 class ImportResult {
-  const ImportResult({required this.dryRun, required this.counts, required this.total});
+  const ImportResult({
+    required this.dryRun,
+    required this.counts,
+    required this.total,
+    this.skipped = const {},
+  });
   final bool dryRun;
   final Map<String, int> counts;
   final int total;
+
+  /// Collection path -> documents in the file that are deliberately not restored.
+  final Map<String, int> skipped;
 }
 
 class BackupRun {
@@ -129,7 +136,14 @@ class BackupService {
     final m = _json(r);
     final counts = <String, int>{};
     (m['counts'] as Map? ?? {}).forEach((k, v) => counts[k.toString()] = (v as num).toInt());
-    return ImportResult(dryRun: m['dryRun'] == true, counts: counts, total: (m['total'] as num? ?? 0).toInt());
+    final skipped = <String, int>{};
+    (m['skipped'] as Map? ?? {}).forEach((k, v) => skipped[k.toString()] = (v as num).toInt());
+    return ImportResult(
+      dryRun: m['dryRun'] == true,
+      counts: counts,
+      total: (m['total'] as num? ?? 0).toInt(),
+      skipped: skipped,
+    );
   }
 
   Future<BackupRun> sendToTelegram() async {

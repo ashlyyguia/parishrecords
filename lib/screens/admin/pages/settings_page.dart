@@ -140,6 +140,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                           context: context,
                           initialTime: parseBackupTime(_backupTime),
                         );
+                        if (!mounted) return;
                         if (picked != null) {
                           setState(() => _backupTime = formatBackupTime(picked));
                         }

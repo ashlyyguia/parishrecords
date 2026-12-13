@@ -6,8 +6,15 @@ import '../../../services/backup_service.dart';
 import '../../../services/export_service.dart';
 import '../widgets/full_backup_panel.dart';
 
-class AdminBackupRestorePage extends StatelessWidget {
+class AdminBackupRestorePage extends StatefulWidget {
   const AdminBackupRestorePage({super.key});
+
+  @override
+  State<AdminBackupRestorePage> createState() => _AdminBackupRestorePageState();
+}
+
+class _AdminBackupRestorePageState extends State<AdminBackupRestorePage> {
+  final BackupService _service = BackupService();
 
   static Future<PickedBackupFile?> _pick() async {
     final result = await FilePicker.platform.pickFiles(type: FileType.any, withData: true);
@@ -29,7 +36,7 @@ class AdminBackupRestorePage extends StatelessWidget {
               Text('Backup & Restore', style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 16),
               FullBackupPanel(
-                service: BackupService(),
+                service: _service,
                 pickFile: _pick,
                 saveFile: (d) => ExportService.saveBytes(d.bytes, d.filename, mimeType: 'application/gzip'),
                 onOpenRecordExports: () => context.go('/admin/backup/records'),

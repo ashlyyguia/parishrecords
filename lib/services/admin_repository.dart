@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/record.dart';
+import '../utils/backup_time.dart';
 
 class AdminRepository {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -195,7 +196,7 @@ class AdminRepository {
       'timezone': 'UTC',
       'notify': true,
       'auto_backup': false,
-      'backup_time': '02:00',
+      'backup_time': defaultBackupTime,
     };
   }
 

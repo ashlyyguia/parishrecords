@@ -26,7 +26,7 @@ class _Fake {
         if (path.endsWith('/status')) return http.Response(jsonEncode(statusJson(configured: configured)), 200);
         if (path.endsWith('/import')) {
           final dry = req.url.queryParameters['dryRun'] != 'false';
-          return http.Response(jsonEncode({'dryRun': dry, 'counts': {'users': 2, 'records': 1}, 'total': 3}), 200);
+          return http.Response(jsonEncode({'dryRun': dry, 'counts': {'users': 2, 'records': 1}, 'total': 3, 'skipped': {'audit_logs': 4}}), 200);
         }
         if (path.endsWith('/telegram')) {
           return http.Response(
@@ -70,10 +70,14 @@ void main() {
     expect(find.text('users'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
     expect(fake.requests.where((r) => r.url.path.endsWith('/import')).single.url.queryParameters['dryRun'], 'true');
+    expect(find.byKey(const Key('backup-preview-users')), findsOneWidget);
+    expect(find.text('Not restored: audit_logs (4)'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('backup-restore')));
     await tester.pumpAndSettle();
     expect(find.textContaining('overwrite 3 documents'), findsOneWidget);
+    expect(find.byKey(const Key('backup-confirm-users')), findsOneWidget);
+    expect(find.textContaining('Includes 2 user accounts'), findsWidgets);
 
     await tester.tap(find.byKey(const Key('backup-confirm')));
     await tester.pumpAndSettle();
@@ -150,5 +154,26 @@ void main() {
     expect(find.byKey(const Key('backup-error')), findsOneWidget);
     expect(find.textContaining('This is not a Parish Record backup file'), findsOneWidget);
     expect(find.byKey(const Key('backup-preview')), findsNothing);
+  });
+
+  testWidgets('a failing file picker shows a readable error', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: FullBackupPanel(
+            service: BackupService(client: _Fake().client, idToken: () async => 't'),
+            pickFile: () async => throw Exception('denied'),
+            saveFile: (d) async {},
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('backup-pick')));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not open the file: denied'), findsOneWidget);
   });
 }

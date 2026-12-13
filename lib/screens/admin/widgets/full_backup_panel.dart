@@ -75,7 +75,13 @@ class _FullBackupPanelState extends State<FullBackupPanel> {
   }
 
   Future<void> _pickAndPreview() async {
-    final file = await widget.pickFile();
+    final PickedBackupFile? file;
+    try {
+      file = await widget.pickFile();
+    } catch (e) {
+      if (mounted) setState(() => _importError = 'Could not open the file: ${_message(e)}');
+      return;
+    }
     if (file == null || !mounted) return;
     setState(() {
       _picked = file;
@@ -102,8 +108,18 @@ class _FullBackupPanelState extends State<FullBackupPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Restore backup?'),
-        content: Text(
-          'This will overwrite ${preview.total} documents with the same IDs. Nothing will be deleted.',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'This will overwrite ${preview.total} documents with the same IDs. Nothing will be deleted.',
+            ),
+            if (_usersLine(preview) != null) ...[
+              const SizedBox(height: 8),
+              Text(_usersLine(preview)!, key: const Key('backup-confirm-users')),
+            ],
+          ],
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -157,6 +173,18 @@ class _FullBackupPanelState extends State<FullBackupPanel> {
         ),
       ),
     );
+  }
+
+  String? _usersLine(ImportResult r) {
+    final n = r.counts['users'] ?? 0;
+    if (n <= 0) return null;
+    return 'Includes $n user accounts — their roles and profiles will be restored to the values in this file.';
+  }
+
+  String? _skippedLine(ImportResult r) {
+    if (r.skipped.isEmpty) return null;
+    final keys = r.skipped.keys.toList()..sort();
+    return 'Not restored: ${keys.map((k) => '$k (${r.skipped[k]})').join(', ')}';
   }
 
   Widget _counts(Map<String, int> counts) {
@@ -230,6 +258,14 @@ class _FullBackupPanelState extends State<FullBackupPanel> {
                   Text('${_picked?.name ?? 'File'} contains ${_preview!.total} documents:'),
                   const SizedBox(height: 8),
                   _counts(_preview!.counts),
+                  if (_usersLine(_preview!) != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_usersLine(_preview!)!, key: const Key('backup-preview-users')),
+                  ],
+                  if (_skippedLine(_preview!) != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_skippedLine(_preview!)!, key: const Key('backup-preview-skipped')),
+                  ],
                   const SizedBox(height: 12),
                   FilledButton(
                     key: const Key('backup-restore'),
