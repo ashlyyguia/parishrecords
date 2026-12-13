@@ -361,6 +361,11 @@
         // Parishioners: own donations; finance/admin: all.
         allow get: if isFinance() || isAdmin()
           || (isSignedIn() && resource.data.donor_id == request.auth.uid);
+        // Parishioner: donations finance/admin recorded and linked to them.
+        // Separate statement (not OR'd into the finance rule) so finance
+        // queries are evaluated exactly as before.
+        allow list, get: if isSignedIn()
+          && resource.data.parishioner_id == request.auth.uid;
 
         // Signed-in parishioner: donation tied to their account.
         allow create: if isSignedIn()
@@ -460,6 +465,13 @@
         // Admins and staff can create any notification (broadcast or targeted to any user)
         // Any signed-in user can create a self-addressed system notification (e.g. household events)
         allow create: if isAdmin() || isStaff() ||
+          // Finance -> parishioner: a donation was recorded for them. Only the
+          // parishioner actually linked to that donation can be addressed.
+          (isFinance() &&
+           request.resource.data.type == 'donation' &&
+           request.resource.data.user_id is string &&
+           request.resource.data.resource_id is string &&
+           get(/databases/$(db)/documents/donations/$(request.resource.data.resource_id)).data.parishioner_id == request.resource.data.user_id) ||
           (isSignedIn() &&
            request.resource.data.user_id == request.auth.uid &&
            request.resource.data.type == 'system') ||
