@@ -195,6 +195,7 @@ class AdminRepository {
       'timezone': 'UTC',
       'notify': true,
       'auto_backup': false,
+      'backup_time': '02:00',
     };
   }
 
@@ -203,12 +204,14 @@ class AdminRepository {
     required String timezone,
     required bool notify,
     required bool autoBackup,
+    required String backupTime,
   }) async {
     await _firestore.collection('settings').doc('app').set({
       'language': language,
       'timezone': timezone,
       'notify': notify,
       'auto_backup': autoBackup,
+      'backup_time': backupTime,
       'updated_at': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }

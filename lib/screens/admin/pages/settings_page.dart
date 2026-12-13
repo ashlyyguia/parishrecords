@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../services/admin_repository.dart';
+import '../../../utils/backup_time.dart';
 import '../../../widgets/app_search_bar.dart';
 import '../../../widgets/manage_barangays_dialog.dart';
 import '../../../widgets/page_header.dart';
@@ -16,6 +17,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
   String _timezone = 'UTC';
   bool _notify = true;
   bool _autoBackup = false;
+  String _backupTime = defaultBackupTime;
   final _logSearch = TextEditingController();
   bool _loading = true;
   final _adminRepo = AdminRepository();
@@ -33,6 +35,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       _timezone = (d['timezone'] ?? 'UTC').toString();
       _notify = d['notify'] == null ? true : d['notify'] == true;
       _autoBackup = (d['auto_backup'] == true) || (d['autoBackup'] == true);
+      _backupTime = normalizeBackupTime(d['backup_time']);
     } catch (_) {
       // fallback to defaults on error
     } finally {
@@ -47,6 +50,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
         timezone: _timezone,
         notify: _notify,
         autoBackup: _autoBackup,
+        backupTime: _backupTime,
       );
       if (mounted) {
         ScaffoldMessenger.of(
@@ -123,6 +127,23 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                     child: Switch(
                       value: _autoBackup,
                       onChanged: (v) => setState(() => _autoBackup = v),
+                    ),
+                  ),
+                  _SettingRow(
+                    label: 'Backup Time (Manila)',
+                    child: OutlinedButton.icon(
+                      key: const Key('settings-backup-time'),
+                      icon: const Icon(Icons.schedule),
+                      label: Text(_backupTime),
+                      onPressed: () async {
+                        final picked = await showTimePicker(
+                          context: context,
+                          initialTime: parseBackupTime(_backupTime),
+                        );
+                        if (picked != null) {
+                          setState(() => _backupTime = formatBackupTime(picked));
+                        }
+                      },
                     ),
                   ),
                   const SizedBox(height: 12),
