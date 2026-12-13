@@ -1,6 +1,6 @@
 const zlib = require('zlib');
 const { decodeValue, BackupFormatError } = require('./codec');
-const { BACKUP_FORMAT, BACKUP_VERSION } = require('./exporter');
+const { BACKUP_FORMAT, BACKUP_VERSION, countKey } = require('./exporter');
 
 // Scheduler bookkeeping must never be rolled back by a restore.
 const SKIPPED_DOCS = new Set(['settings/backup_state']);
@@ -79,7 +79,8 @@ function collectWrites(backup, db) {
           skip(path);
         } else {
           writes.push({ path, id, data });
-          counts[path] = (counts[path] || 0) + 1;
+          const key = countKey(path);
+          counts[key] = (counts[key] || 0) + 1;
         }
         if (subs) walk(subs, `${path}/${id}`);
       }

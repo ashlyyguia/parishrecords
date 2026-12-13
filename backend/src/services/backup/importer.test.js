@@ -40,7 +40,7 @@ describe('planImport', () => {
       households: [{ id: 'h1', data: {}, subcollections: { members: [{ id: 'm1', data: {} }] } }],
     });
     expect(planImport(backup, new FakeFirestore())).toEqual({
-      counts: { users: 2, settings: 1, households: 1, 'households/h1/members': 1 },
+      counts: { users: 2, settings: 1, households: 1, 'households/*/members': 1 },
       total: 5,
       skipped: { settings: 1 },
     });
@@ -112,7 +112,7 @@ describe('applyImport', () => {
     const result = await applyImport(db, backup, { batchSize: 2 });
 
     expect(result).toEqual({
-      counts: { users: 3, households: 1, 'households/h1/members': 1 },
+      counts: { users: 3, households: 1, 'households/*/members': 1 },
       total: 5,
       skipped: { settings: 1 },
     });
