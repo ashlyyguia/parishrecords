@@ -787,12 +787,33 @@ router.post('/users', async (req, res) => {
       return res.status(400).json({ error: 'A Chapel President covers exactly one barangay' });
     }
 
+    // Parishioners record the barangay they live in (from the admin's list).
+    const barangay = (body.barangay || '').toString().trim();
+    if (role === 'parishioner') {
+      if (!barangay) {
+        return res.status(400).json({ error: 'Barangay is required' });
+      }
+      if (barangay.length > 100) {
+        return res.status(400).json({ error: 'Barangay is too long' });
+      }
+    }
+
     if (!password || password.length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters' });
     }
 
     const admin = getAdmin();
     const db = admin.firestore();
+
+    // When the admin keeps a barangay list, a parishioner's barangay must be on it.
+    if (role === 'parishioner') {
+      const listSnap = await db.collection('settings').doc('barangays').get();
+      const listData = listSnap.exists ? listSnap.data() : null;
+      const names = Array.isArray(listData?.names) ? listData.names : [];
+      if (names.length > 0 && !names.includes(barangay)) {
+        return res.status(400).json({ error: 'Barangay is not on the parish list' });
+      }
+    }
 
     // One Chapel President per barangay.
     if (role === 'chapel_president') {
@@ -855,6 +876,7 @@ router.post('/users', async (req, res) => {
       createdBy: req.user?.uid || 'admin',
       lastLogin: null,
       ...(role === 'chapel_president' ? { assigned_barangays: assignedBarangays } : {}),
+      ...(role === 'parishioner' ? { barangay } : {}),
     });
 
     return res.json({
