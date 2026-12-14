@@ -22,6 +22,18 @@ class ParishionerMatch {
   String get label => displayName.trim().isNotEmpty ? displayName.trim() : email;
 }
 
+/// A search the backend refused or failed. [message] is safe to show the
+/// user (e.g. the Firestore daily-quota notice from the backend).
+class ParishionerSearchException implements Exception {
+  const ParishionerSearchException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => 'ParishionerSearchException($statusCode): $message';
+}
+
 typedef ParishionerSearch = Future<List<ParishionerMatch>> Function(
   String query,
 );
@@ -57,9 +69,24 @@ class ParishionerSearchService {
         .timeout(const Duration(seconds: 15));
 
     if (response.statusCode != 200) {
-      throw Exception('Search failed (${response.statusCode})');
+      throw ParishionerSearchException(
+        errorMessage(response.body) ?? "Couldn't search accounts",
+        statusCode: response.statusCode,
+      );
     }
     return parse(response.body);
+  }
+
+  /// The backend's `{"error": "..."}` text, if the body carries one.
+  static String? errorMessage(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map) {
+        final msg = decoded['error']?.toString().trim();
+        if (msg != null && msg.isNotEmpty) return msg;
+      }
+    } catch (_) {}
+    return null;
   }
 
   static List<ParishionerMatch> parse(String body) {

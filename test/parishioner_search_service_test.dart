@@ -61,4 +61,32 @@ void main() {
     );
     expect(service.search('mar'), throwsA(isA<Exception>()));
   });
+
+  test('non-200 carries the backend error message', () async {
+    final service = ParishionerSearchService(
+      client: MockClient((_) async => http.Response(
+            '{"error":"Firestore\'s daily read limit has been reached."}',
+            503,
+          )),
+      idToken: () async => 'tok',
+    );
+    expect(
+      service.search('mar'),
+      throwsA(isA<ParishionerSearchException>()
+          .having((e) => e.statusCode, 'statusCode', 503)
+          .having((e) => e.message, 'message', contains('daily read limit'))),
+    );
+  });
+
+  test('non-JSON error body falls back to a generic message', () async {
+    final service = ParishionerSearchService(
+      client: MockClient((_) async => http.Response('<html>502</html>', 502)),
+      idToken: () async => 'tok',
+    );
+    expect(
+      service.search('mar'),
+      throwsA(isA<ParishionerSearchException>()
+          .having((e) => e.message, 'message', "Couldn't search accounts")),
+    );
+  });
 }

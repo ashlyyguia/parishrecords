@@ -116,6 +116,21 @@ void main() {
     expect(result['amount'], 50.0);
   });
 
+  testWidgets('search failure shows the backend reason when given',
+      (tester) async {
+    await _openForm(
+        tester,
+        (q) async => throw const ParishionerSearchException(
+            'Firestore daily read limit reached',
+            statusCode: 503), () async {
+      await tester.enterText(find.byKey(const ValueKey('parishioner-search')), 'mar');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(find.text('Firestore daily read limit reached'), findsOneWidget);
+      expect(find.text("Couldn't search accounts"), findsNothing);
+    });
+  });
+
   testWidgets('stale failing search does not wipe newer results',
       (tester) async {
     final pending = <String, Completer<List<ParishionerMatch>>>{};

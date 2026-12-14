@@ -1,10 +1,13 @@
 const { getAdmin } = require('../firebase_admin');
+const { isQuotaError } = require('../services/backup/quota');
 
 // Simple in-memory role cache to reduce Firestore reads.
 // Key: uid, Value: { role: string|null, expiresAtMs: number }
 const roleCache = new Map();
 
-async function resolveUserRole(uid) {
+// Resolves to the user's Firestore role, or null. `onError` hears why a
+// lookup failed so callers can tell "no role" from "Firestore said no".
+async function resolveUserRole(uid, onError = () => {}) {
   if (!uid) return null;
 
   const cached = roleCache.get(uid);
@@ -25,8 +28,9 @@ async function resolveUserRole(uid) {
     });
 
     return role;
-  } catch (_) {
+  } catch (err) {
     // If Firestore lookup fails, we fall back to token claims only.
+    onError(err);
     return null;
   }
 }
@@ -86,7 +90,10 @@ async function verifyFirebaseToken(req, res, next) {
     };
 
     // Prefer Firestore role if present
-    const roleFromDb = await resolveUserRole(decoded.uid);
+    const roleFromDb = await resolveUserRole(decoded.uid, (err) => {
+      // Routes can surface the quota message instead of a misleading 403.
+      if (isQuotaError(err)) req.user.roleLookupError = 'quota';
+    });
     if (roleFromDb) {
       req.user.role = roleFromDb;
       req.user.admin = roleFromDb === 'admin';

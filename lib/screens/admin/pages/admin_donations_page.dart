@@ -1157,12 +1157,14 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
           _matches = found;
           _searching = false;
         });
-      } catch (_) {
+      } catch (e) {
         if (!mounted || _searchCtrl.text.trim() != q) return;
         setState(() {
           _matches = const [];
           _searching = false;
-          _searchError = "Couldn't search accounts";
+          _searchError = e is ParishionerSearchException
+              ? e.message
+              : "Couldn't search accounts";
         });
       }
     });
@@ -1249,6 +1251,8 @@ class _RecordDonationFormState extends State<RecordDonationForm> {
                 labelText: 'Parishioner account (optional)',
                 helperText: 'Link to notify them and add it to their history',
                 errorText: _searchError,
+                // The quota notice is a full sentence; don't ellipsize it.
+                errorMaxLines: 3,
                 prefixIcon: const Icon(Icons.person_search_rounded),
                 suffixIcon: _searching
                     ? const Padding(

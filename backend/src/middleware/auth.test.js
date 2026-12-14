@@ -85,3 +85,37 @@ describe('verifyFirebaseToken dev bypass', () => {
     expect(req.user).toMatchObject({ admin: true, role: 'admin' });
   });
 });
+
+describe('verifyFirebaseToken role lookup failures', () => {
+  const { getAdmin } = require('../firebase_admin');
+
+  function adminWith(getRoleDoc) {
+    return {
+      auth: () => ({ verifyIdToken: async () => ({ uid: `u-${Math.random()}` }) }),
+      firestore: () => ({ collection: () => ({ doc: () => ({ get: getRoleDoc }) }) }),
+    };
+  }
+
+  test('flags a quota-exhausted role lookup', async () => {
+    getAdmin.mockReturnValue(adminWith(async () => {
+      throw Object.assign(new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.'), { code: 8 });
+    }));
+    const req = makeReq({ host: 'api.example.com', authorization: 'Bearer t' });
+    const next = jest.fn();
+
+    await verifyFirebaseToken(req, makeRes(), next);
+
+    expect(next).toHaveBeenCalled();
+    expect(req.user.role).toBeNull();
+    expect(req.user.roleLookupError).toBe('quota');
+  });
+
+  test('other lookup failures are not flagged as quota', async () => {
+    getAdmin.mockReturnValue(adminWith(async () => { throw new Error('boom'); }));
+    const req = makeReq({ host: 'api.example.com', authorization: 'Bearer t' });
+
+    await verifyFirebaseToken(req, makeRes(), jest.fn());
+
+    expect(req.user.roleLookupError).toBeUndefined();
+  });
+});
