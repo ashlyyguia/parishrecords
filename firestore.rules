@@ -121,7 +121,9 @@
         // Allow create by the authenticated user with a valid invite token OR by admin
         allow create: if isSignedIn() && (
           (request.auth.uid == uid &&
-          request.resource.data.keys().hasOnly(['uid','email','displayName','photoURL','role','createdAt','lastLogin','emailVerified','disabled','inviteToken','verificationCode','verificationCodeExpiresAt','verificationCodeVerified','fcmTokens','updatedAt']) &&
+          request.resource.data.keys().hasOnly(['uid','email','displayName','photoURL','role','createdAt','lastLogin','emailVerified','disabled','inviteToken','verificationCode','verificationCodeExpiresAt','verificationCodeVerified','fcmTokens','updatedAt','barangay']) &&
+          (!('barangay' in request.resource.data) ||
+            (request.resource.data.barangay is string && request.resource.data.barangay.size() <= 100)) &&
           request.resource.data.email is string &&
           request.resource.data.role is string &&
           (
