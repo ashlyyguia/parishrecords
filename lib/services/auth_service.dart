@@ -35,6 +35,7 @@ class AuthService {
     String email,
     String password,
     String displayName,
+    String barangay,
   ) async {
     try {
       UserCredential userCredential = await _auth
@@ -47,7 +48,7 @@ class AuthService {
       // The register screen generates a code and calls VerificationService
 
       // Create user document in Firestore
-      await _createUserDocument(userCredential.user!, displayName);
+      await _createUserDocument(userCredential.user!, displayName, barangay);
 
       return userCredential;
     } catch (e) {
@@ -58,7 +59,11 @@ class AuthService {
   // Google Sign-In not used in this app
 
   // Create user document in Firestore
-  Future<void> _createUserDocument(User user, String displayName) async {
+  Future<void> _createUserDocument(
+    User user,
+    String displayName,
+    String barangay,
+  ) async {
     await _firestore.collection('users').doc(user.uid).set({
       'uid': user.uid,
       'email': user.email,
@@ -69,6 +74,7 @@ class AuthService {
       'emailVerified':
           false, // Will be set to true after EmailJS code verification
       'role': 'parishioner', // Default role for self-registered users
+      'barangay': barangay,
     }, SetOptions(merge: true));
   }
 

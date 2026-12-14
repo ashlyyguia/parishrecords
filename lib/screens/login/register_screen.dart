@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../services/welcome_email_service.dart';
+import '../../widgets/barangay_field.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -20,6 +21,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
+  final _barangayCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
 
@@ -32,6 +34,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   void dispose() {
     _emailCtrl.dispose();
     _nameCtrl.dispose();
+    _barangayCtrl.dispose();
     _passwordCtrl.dispose();
     _confirmPasswordCtrl.dispose();
     super.dispose();
@@ -44,6 +47,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final email = _emailCtrl.text.trim();
     final fullName = _nameCtrl.text.trim();
     final password = _passwordCtrl.text.trim();
+    final barangay = _barangayCtrl.text.trim();
 
     setState(() {
       _loading = true;
@@ -53,7 +57,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     try {
       await ref
           .read(authProvider.notifier)
-          .registerWithEmailAndPassword(email, password, fullName);
+          .registerWithEmailAndPassword(email, password, fullName, barangay);
 
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser != null) {
@@ -169,6 +173,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           _buildEmailField(colorScheme),
                           const SizedBox(height: 16),
                           _buildFullNameField(colorScheme),
+                          const SizedBox(height: 16),
+                          _buildBarangayField(colorScheme),
                           const SizedBox(height: 16),
                           _buildPasswordField(colorScheme),
                           const SizedBox(height: 16),
@@ -298,6 +304,17 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         }
         return null;
       },
+    );
+  }
+
+  Widget _buildBarangayField(ColorScheme colorScheme) {
+    return BarangayField(
+      controller: _barangayCtrl,
+      required: true,
+      decoration: InputDecoration(
+        labelText: 'Barangay',
+        prefixIcon: Icon(Icons.location_on_outlined, color: colorScheme.primary),
+      ),
     );
   }
 

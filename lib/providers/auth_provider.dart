@@ -377,12 +377,14 @@ class AuthNotifier extends Notifier<AuthState> {
     String email,
     String password,
     String displayName,
+    String barangay,
   ) async {
     try {
       await _authService.registerWithEmailAndPassword(
         email,
         password,
         displayName,
+        barangay,
       );
     } on FirebaseAuthException catch (e) {
       throw _handleAuthError(e);
