@@ -19,7 +19,9 @@ import '../../../services/users_repository.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/household_provider.dart';
 import '../../../config/backend.dart';
+import '../../../widgets/barangay_field.dart';
 import '../admin_design_system.dart';
+import 'new_user_request.dart';
 
 /// User management with search, role filters, and registration date range.
 class AdminUserManagementPage extends ConsumerStatefulWidget {
@@ -424,6 +426,8 @@ class _AdminUserManagementPageState
     final passwordCtrl = TextEditingController();
     String selectedRole = 'staff';
     final assigned = <String>{};
+    final barangayCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
     bool saving = false;
 
     await showDialog<void>(
@@ -433,6 +437,7 @@ class _AdminUserManagementPageState
         return StatefulBuilder(
           builder: (context, setS) {
             Future<void> save() async {
+              if (!(formKey.currentState?.validate() ?? true)) return;
               final email = emailCtrl.text.trim();
               final name = nameCtrl.text.trim();
               final password = passwordCtrl.text;
@@ -492,14 +497,14 @@ class _AdminUserManagementPageState
                     'Content-Type': 'application/json',
                     'Authorization': 'Bearer $idToken',
                   },
-                  body: jsonEncode({
-                    'email': email,
-                    'displayName': name,
-                    'password': password,
-                    'role': selectedRole,
-                    if (selectedRole == 'chapel_president')
-                      'assignedBarangays': assigned.toList()..sort(),
-                  }),
+                  body: jsonEncode(newUserRequestBody(
+                    email: email,
+                    displayName: name,
+                    password: password,
+                    role: selectedRole,
+                    assignedBarangays: assigned,
+                    barangay: barangayCtrl.text,
+                  )),
                 )
                     .timeout(const Duration(seconds: 30));
 
@@ -541,80 +546,87 @@ class _AdminUserManagementPageState
               title: const Text('New User'),
               content: SizedBox(
                 width: 400,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: emailCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
-                        hintText: 'user@example.com',
-                      ),
-                      keyboardType: TextInputType.emailAddress,
-                      enabled: !saving,
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Display Name',
-                        hintText: 'John Doe',
-                      ),
-                      enabled: !saving,
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: passwordCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Password',
-                        hintText: 'Min. 6 characters',
-                      ),
-                      obscureText: true,
-                      enabled: !saving,
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      value: selectedRole,
-                      decoration: const InputDecoration(
-                        labelText: 'Role',
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'admin', child: Text('Admin')),
-                        DropdownMenuItem(value: 'staff', child: Text('Staff')),
-                        DropdownMenuItem(
-                          value: 'finance',
-                          child: Text('Finance'),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: emailCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          hintText: 'user@example.com',
                         ),
-                        DropdownMenuItem(
-                          value: 'chapel_president',
-                          child: Text('Chapel President'),
+                        keyboardType: TextInputType.emailAddress,
+                        enabled: !saving,
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Display Name',
+                          hintText: 'John Doe',
                         ),
-                        DropdownMenuItem(
-                          value: 'parishioner',
-                          child: Text('Parishioner'),
+                        enabled: !saving,
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: passwordCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Password',
+                          hintText: 'Min. 6 characters',
+                        ),
+                        obscureText: true,
+                        enabled: !saving,
+                      ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        value: selectedRole,
+                        decoration: const InputDecoration(
+                          labelText: 'Role',
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'admin', child: Text('Admin')),
+                          DropdownMenuItem(value: 'staff', child: Text('Staff')),
+                          DropdownMenuItem(
+                            value: 'finance',
+                            child: Text('Finance'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'chapel_president',
+                            child: Text('Chapel President'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'parishioner',
+                            child: Text('Parishioner'),
+                          ),
+                        ],
+                        onChanged: saving
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setS(() => selectedRole = value);
+                                }
+                              },
+                      ),
+                      if (selectedRole == 'chapel_president') ...[
+                        const SizedBox(height: 16),
+                        _BarangayAssignment(
+                          selected: assigned,
+                          enabled: !saving,
+                          onChanged: (b, on) => setS(() {
+                            assigned.clear();
+                            if (on) assigned.add(b);
+                          }),
                         ),
                       ],
-                      onChanged: saving
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setS(() => selectedRole = value);
-                              }
-                            },
-                    ),
-                    if (selectedRole == 'chapel_president') ...[
-                      const SizedBox(height: 16),
-                      _BarangayAssignment(
-                        selected: assigned,
-                        enabled: !saving,
-                        onChanged: (b, on) => setS(() {
-                          assigned.clear();
-                          if (on) assigned.add(b);
-                        }),
-                      ),
+                      if (selectedRole == 'parishioner') ...[
+                        const SizedBox(height: 16),
+                        BarangayField(controller: barangayCtrl, required: true),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
               actions: [
