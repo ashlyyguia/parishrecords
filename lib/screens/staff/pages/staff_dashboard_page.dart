@@ -10,7 +10,6 @@ import '../../../widgets/app_empty_state.dart';
 import '../../../providers/ocr_jobs_provider.dart';
 import '../../../widgets/app_loading.dart';
 import '../../../widgets/manual_register_launcher.dart';
-import '../../../widgets/unread_notifications_badge.dart';
 
 class StaffDashboardPage extends ConsumerWidget {
   const StaffDashboardPage({super.key});
@@ -238,18 +237,6 @@ class StaffDashboardPage extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    // Notification icon
-                    IconButton(
-                      icon: const UnreadNotificationsBadge(
-                        child: Icon(
-                          Icons.notifications_outlined,
-                          color: Colors.white,
-                          size: 24,
-                        ),
-                      ),
-                      onPressed: () =>
-                          context.go('/staff/notifications'),
-                    ),
                     // Profile icon
                     IconButton(
                       icon: const Icon(
@@ -321,17 +308,6 @@ class StaffDashboardPage extends ConsumerWidget {
                       ),
                     ],
                   ),
-                ),
-                // Notification icon
-                IconButton(
-                  icon: const UnreadNotificationsBadge(
-                    child: Icon(
-                      Icons.notifications_outlined,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                  onPressed: () => context.go('/staff/notifications'),
                 ),
                 // Profile icon
                 IconButton(
