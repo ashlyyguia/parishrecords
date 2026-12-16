@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// Shells and the inbox route each must no longer list in its sidebar.
 const shells = {
   'lib/screens/admin/enhanced_admin_shell.dart': '/admin/notifications',
+  'lib/screens/staff/staff_shell.dart': '/staff/notifications',
 };
 
 void main() {
@@ -23,6 +24,10 @@ void main() {
 
       test('mounts NotificationBell', () {
         expect(src.contains('NotificationBell('), isTrue);
+      });
+
+      test('no sidebar unread badge logic remains', () {
+        expect(src.contains("item.route == '${entry.value}'"), isFalse);
       });
     });
   }

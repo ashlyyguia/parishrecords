@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../providers/notification_provider.dart';
+import '../../widgets/notification_bell.dart';
+import '../../widgets/shell_top_bar.dart';
 
 class StaffShell extends ConsumerWidget {
   final Widget child;
@@ -13,15 +14,11 @@ class StaffShell extends ConsumerWidget {
     _NavItem('Households', Icons.home_outlined, '/staff/households'),
     _NavItem('Records', Icons.folder_copy_outlined, '/staff/records'),
     _NavItem('Requests', Icons.assignment_outlined, '/staff/requests'),
-    _NavItem(
-      'Notifications',
-      Icons.notifications_outlined,
-      '/staff/notifications',
-    ),
     _NavItem('Profile', Icons.person_outline, '/staff/profile'),
   ];
 
   int _indexFromLocation(String location) {
+    if (location.startsWith('/staff/notifications')) return -1;
     // OCR and certificate scanning are reached from Records Management.
     if (location.startsWith('/staff/ocr/') ||
         location.startsWith('/staff/certificate-scan')) {
@@ -39,10 +36,8 @@ class StaffShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.toString();
     final idx = _indexFromLocation(location);
+    final title = idx >= 0 ? _items[idx].label : 'Notifications';
     final isWide = MediaQuery.of(context).size.width >= 1024;
-    final unreadCount = ref
-        .watch(unreadNotificationsCountStreamProvider)
-        .maybeWhen(data: (count) => count, orElse: () => 0);
 
     void goSafe(String route) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -167,9 +162,6 @@ class StaffShell extends ConsumerWidget {
                         itemBuilder: (context, i) {
                           final item = _items[i];
                           final isSelected = i == idx;
-                          final showBadge =
-                              item.route == '/staff/notifications' &&
-                              unreadCount > 0;
 
                           return Padding(
                             padding: const EdgeInsets.symmetric(
@@ -234,34 +226,6 @@ class StaffShell extends ConsumerWidget {
                                             alpha: 0.8,
                                           ),
                                           size: 18,
-                                        ),
-                                      if (showBadge)
-                                        Container(
-                                          margin: const EdgeInsets.only(
-                                            left: 8,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 7,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            unreadCount > 99
-                                                ? '99+'
-                                                : '$unreadCount',
-                                            style: TextStyle(
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.primary,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
                                         ),
                                     ],
                                   ),
@@ -342,7 +306,16 @@ class StaffShell extends ConsumerWidget {
               ),
             ),
             const VerticalDivider(width: 1),
-            Expanded(child: SafeArea(child: wrapContent(child))),
+            Expanded(
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    ShellTopBar(title: title),
+                    Expanded(child: wrapContent(child)),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       );
@@ -351,7 +324,8 @@ class StaffShell extends ConsumerWidget {
     // Mobile / tablet: drawer navigation (all staff routes in one menu).
     return Scaffold(
       appBar: AppBar(
-        title: Text(_items[idx].label),
+        title: Text(title),
+        actions: const [NotificationBell(), SizedBox(width: 8)],
         leading: Builder(
           builder: (context) => IconButton(
             icon: const Icon(Icons.menu),
@@ -377,28 +351,10 @@ class StaffShell extends ConsumerWidget {
                   itemBuilder: (context, i) {
                     final item = _items[i];
                     final selected = i == idx;
-                    final showBadge =
-                        item.route == '/staff/notifications' && unreadCount > 0;
                     return ListTile(
                       selected: selected,
                       leading: Icon(item.icon),
                       title: Text(item.label),
-                      trailing: showBadge
-                          ? CircleAvatar(
-                              radius: 12,
-                              backgroundColor: Theme.of(
-                                context,
-                              ).colorScheme.primary,
-                              child: Text(
-                                unreadCount > 99 ? '99+' : '$unreadCount',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            )
-                          : null,
                       onTap: () {
                         Navigator.of(context).pop();
                         goSafe(item.route);
