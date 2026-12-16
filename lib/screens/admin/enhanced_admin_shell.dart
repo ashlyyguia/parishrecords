@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/app_colors.dart';
 import '../../providers/auth_provider.dart';
-import '../../widgets/unread_notifications_badge.dart';
+import '../../widgets/notification_bell.dart';
 
 /// Enhanced Admin Shell with modern UX patterns
 class EnhancedAdminShell extends ConsumerStatefulWidget {
@@ -104,13 +104,6 @@ class _AdminShellState extends ConsumerState<EnhancedAdminShell> {
           Colors.deepOrange,
         ),
         _NavItem(
-          'Notifications',
-          Icons.notifications_outlined,
-          Icons.notifications_rounded,
-          '/admin/notifications',
-          Colors.purple,
-        ),
-        _NavItem(
           'Audit Logs',
           Icons.receipt_long_outlined,
           Icons.receipt_long_rounded,
@@ -135,6 +128,16 @@ class _AdminShellState extends ConsumerState<EnhancedAdminShell> {
     ),
   ];
 
+  /// Title item for /admin/notifications, which is reached from the header
+  /// bell and is not part of the sidebar.
+  static final _notificationsPageItem = _NavItem(
+    'Notifications',
+    Icons.notifications_outlined,
+    Icons.notifications_rounded,
+    '/admin/notifications',
+    Colors.purple,
+  );
+
   int _getIndexFromLocation(String location) {
     final item = _getItemFromLocation(location);
     if (item == null) return 0;
@@ -145,11 +148,14 @@ class _AdminShellState extends ConsumerState<EnhancedAdminShell> {
         idx++;
       }
     }
-    return 0;
+    return -1;
   }
 
   /// Prefer the longest matching route so `/admin/ocr/upload` does not match `/admin/ocr`.
   _NavItem? _getItemFromLocation(String location) {
+    if (location.startsWith('/admin/notifications')) {
+      return _notificationsPageItem;
+    }
     _NavItem? best;
     for (final group in _navGroups) {
       for (final item in group.items) {
@@ -635,18 +641,7 @@ class _AdminShellState extends ConsumerState<EnhancedAdminShell> {
                 ),
                 const SizedBox(width: 8),
               ],
-              _buildTopBarButton(
-                icon: Icons.notifications_outlined,
-                onTap: () => context.go('/admin/notifications'),
-                colorScheme: colorScheme,
-                badge: UnreadNotificationsBadge(
-                  child: Icon(
-                    Icons.notifications_outlined,
-                    size: 20,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
+              const NotificationBell(decorated: true),
               const SizedBox(width: 8),
               if (!compact) ...[
                 _buildQuickActionsMenu(colorScheme),
