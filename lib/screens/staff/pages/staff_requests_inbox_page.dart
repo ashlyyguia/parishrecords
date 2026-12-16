@@ -3,13 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../app/app_colors.dart';
-import '../../../providers/requests_provider.dart';
+import '../../../services/requests_pager.dart';
 import '../../../services/requests_repository.dart';
+import '../../../utils/request_filter.dart';
+import '../../../widgets/request_filter_bar.dart';
 import '../../../widgets/request_record_check.dart';
 import '../../../widgets/reject_request_dialog.dart';
 import '../../../widgets/verify_request_dialog.dart';
 import '../../../services/audit_service.dart';
-import '../../../widgets/app_search_bar.dart';
 import '../../../widgets/page_header.dart';
 import '../../../utils/when_label.dart';
 
@@ -24,16 +25,56 @@ class StaffRequestsInboxPage extends ConsumerStatefulWidget {
 class _StaffRequestsInboxPageState
     extends ConsumerState<StaffRequestsInboxPage> {
   final _searchCtrl = TextEditingController();
-  String _selectedFilter = 'all';
+  late final RequestsPager _pager = RequestsPager(
+    ({from, to, cursor}) => RequestsRepository()
+        .listPage(limit: 100, from: from, to: to, cursor: cursor),
+  );
+  RequestFilter _filter = const RequestFilter();
+
+  @override
+  void initState() {
+    super.initState();
+    _pager.refresh();
+  }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _pager.dispose();
     super.dispose();
   }
 
   void _reload() {
-    ref.invalidate(certificateRequestsProvider(100));
+    _pager.refresh();
+  }
+
+  void _onFilterChanged(RequestFilter next) {
+    final rangeChanged = next.from != _filter.from || next.to != _filter.to;
+    setState(() => _filter = next);
+    if (rangeChanged) _pager.setRange(next.from, next.to);
+  }
+
+  Future<void> _loadMore() async {
+    final ok = await _pager.loadMore();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't load more requests")),
+      );
+    }
+  }
+
+  Widget _loadMoreButton() {
+    return OutlinedButton.icon(
+      onPressed: _pager.loadingMore ? null : _loadMore,
+      icon: _pager.loadingMore
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.expand_more),
+      label: const Text('Load more'),
+    );
   }
 
   Future<void> _setStatus(Map<String, dynamic> row, String status) async {
@@ -205,24 +246,29 @@ class _StaffRequestsInboxPageState
     final width = MediaQuery.of(context).size.width;
     final isMobile = width < 768;
 
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.all(isMobile ? 16.0 : 24.0),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
-              _buildHeader(colorScheme, theme, isMobile),
-              const SizedBox(height: 16),
-              _buildFilterChips(colorScheme, theme),
-              const SizedBox(height: 16),
-              _buildSearchBar(colorScheme, theme),
-              const SizedBox(height: 16),
-            ]),
+    return ListenableBuilder(
+      listenable: _pager,
+      builder: (context, _) => CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.all(isMobile ? 16.0 : 24.0),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                _buildHeader(colorScheme, theme, isMobile),
+                const SizedBox(height: 16),
+                RequestFilterBar(
+                  filter: _filter,
+                  searchController: _searchCtrl,
+                  onChanged: _onFilterChanged,
+                ),
+                const SizedBox(height: 16),
+              ]),
+            ),
           ),
-        ),
-        _buildRequestsSliver(colorScheme, theme, isMobile),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
+          _buildRequestsSliver(colorScheme, theme, isMobile),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      ),
     );
   }
 
@@ -251,201 +297,166 @@ class _StaffRequestsInboxPageState
     );
   }
 
-  Widget _buildFilterChips(ColorScheme colorScheme, ThemeData theme) {
-    final filters = [
-      ('all', 'All Requests'),
-      ('pending', 'Pending'),
-      ('verified', 'Verified'),
-      ('approved', 'Approved'),
-      ('rejected', 'Rejected'),
-    ];
-
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: filters.map((filter) {
-          return AppFilterChip(
-            label: filter.$2,
-            selected: _selectedFilter == filter.$1,
-            onTap: () => setState(() => _selectedFilter = filter.$1),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(ColorScheme colorScheme, ThemeData theme) {
-    return AppSearchBar(
-      controller: _searchCtrl,
-      hintText: 'Search by name, type, or status...',
-      onChanged: (_) => setState(() {}),
-    );
-  }
-
   Widget _buildRequestsSliver(
     ColorScheme colorScheme,
     ThemeData theme,
     bool isMobile,
   ) {
-    return ref
-        .watch(certificateRequestsProvider(100))
-        .when(
-          loading: () => const SliverFillRemaining(
-            child: Center(child: CircularProgressIndicator()),
-          ),
-          error: (e, _) => SliverFillRemaining(
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: colorScheme.errorContainer,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.error_outline,
-                      color: colorScheme.error,
-                      size: 48,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Failed to load requests',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: colorScheme.error,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      e.toString(),
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onErrorContainer.withValues(
-                          alpha: 0.8,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      onPressed: _reload,
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              ),
+    if (_pager.loading && _pager.rows.isEmpty) {
+      return const SliverFillRemaining(
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    final e = _pager.error;
+    if (e != null) {
+      return SliverFillRemaining(
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(16),
             ),
-          ),
-          data: (rows) {
-            final query = _searchCtrl.text.trim().toLowerCase();
-            var filtered = query.isEmpty
-                ? rows
-                : rows.where((r) {
-                    final person = RequestsRepository.personOnCertificate(r);
-                    final submitted = RequestsRepository.submittedByName(r);
-                    final type = (r['request_type'] ?? '').toString();
-                    final status = (r['status'] ?? '').toString();
-                    return person.toLowerCase().contains(query) ||
-                        submitted.toLowerCase().contains(query) ||
-                        type.toLowerCase().contains(query) ||
-                        status.toLowerCase().contains(query);
-                  }).toList();
-
-            if (_selectedFilter != 'all') {
-              filtered = filtered
-                  .where(
-                    (r) => (r['status'] ?? '').toString() == _selectedFilter,
-                  )
-                  .toList();
-            }
-
-            if (filtered.isEmpty) {
-              return SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(32),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.inbox_outlined,
-                          size: 64,
-                          color: colorScheme.onSurface.withValues(alpha: 0.3),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'No requests found',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: colorScheme.onSurface.withValues(alpha: 0.6),
-                          ),
-                        ),
-                        if (query.isNotEmpty)
-                          Text(
-                            'Try adjusting your search',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurface.withValues(
-                                alpha: 0.5,
-                              ),
-                            ),
-                          ),
-                      ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  color: colorScheme.error,
+                  size: 48,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Failed to load requests',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colorScheme.error,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  e.toString(),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onErrorContainer.withValues(
+                      alpha: 0.8,
                     ),
                   ),
                 ),
-              );
-            }
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _reload,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final filtered = _filter.apply(_pager.rows);
 
-            return SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: isMobile ? 16.0 : 24.0),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate((context, i) {
-                  final r = filtered[i];
-                  final personName =
-                      RequestsRepository.personOnCertificate(r);
-                  final submittedBy = RequestsRepository.submittedByName(r);
-                  final type = (r['request_type'] ?? 'certificate').toString();
-                  final status = (r['status'] ?? 'pending').toString();
-                  final createdAt = whenLabelIso(
-                    (r['requested_at'] ?? r['created_at'] ?? '').toString(),
-                  );
-
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _RequestCard(
-                      personName: personName.isNotEmpty
-                          ? personName
-                          : 'Unknown',
-                      submittedByName: submittedBy,
-                      type: type,
-                      status: status,
-                      createdAt: createdAt,
-                      request: r,
-                      onTap: () => _viewRequestDetails(context, r),
-                      onVerify: status == 'pending' ? () => _verify(r) : null,
-                      onApprove: status == 'verified'
-                          ? () => _setStatus(r, 'approved')
-                          : null,
-                      onReject: status == 'pending' || status == 'verified'
-                          ? () => _setStatus(r, 'rejected')
-                          : null,
-                      colorScheme: colorScheme,
-                      theme: theme,
+    if (filtered.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.all(32),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.inbox_outlined,
+                  size: 64,
+                  color: colorScheme.onSurface.withValues(alpha: 0.3),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  _filter.isActive
+                      ? 'No requests match your filters'
+                      : 'No requests found',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colorScheme.onSurface.withValues(alpha: 0.6),
+                  ),
+                ),
+                if (_pager.hasMore) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Only the newest ${_pager.rows.length} requests were searched.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface.withValues(alpha: 0.5),
                     ),
-                  );
-                }, childCount: filtered.length),
-              ),
-            );
-          },
-        );
+                  ),
+                  const SizedBox(height: 12),
+                  _loadMoreButton(),
+                ] else if (_filter.isActive)
+                  Text(
+                    'Try a different search or clear the filters',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface.withValues(alpha: 0.5),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: isMobile ? 16.0 : 24.0),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate((context, i) {
+              final r = filtered[i];
+              final personName = RequestsRepository.personOnCertificate(r);
+              final submittedBy = RequestsRepository.submittedByName(r);
+              final type = (r['request_type'] ?? 'certificate').toString();
+              final status = (r['status'] ?? 'pending').toString();
+              final createdAt = whenLabelIso(
+                (r['requested_at'] ?? r['created_at'] ?? '').toString(),
+              );
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _RequestCard(
+                  personName: personName.isNotEmpty ? personName : 'Unknown',
+                  submittedByName: submittedBy,
+                  type: type,
+                  status: status,
+                  createdAt: createdAt,
+                  request: r,
+                  onTap: () => _viewRequestDetails(context, r),
+                  onVerify: status == 'pending' ? () => _verify(r) : null,
+                  onApprove: status == 'verified'
+                      ? () => _setStatus(r, 'approved')
+                      : null,
+                  onReject: status == 'pending' || status == 'verified'
+                      ? () => _setStatus(r, 'rejected')
+                      : null,
+                  colorScheme: colorScheme,
+                  theme: theme,
+                ),
+              );
+            }, childCount: filtered.length),
+          ),
+        ),
+        if (_pager.hasMore)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Center(child: _loadMoreButton()),
+            ),
+          ),
+      ],
+    );
   }
 }
 
