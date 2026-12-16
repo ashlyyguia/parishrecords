@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 const shells = {
   'lib/screens/admin/enhanced_admin_shell.dart': '/admin/notifications',
   'lib/screens/staff/staff_shell.dart': '/staff/notifications',
+  'lib/screens/chapel/chapel_shell.dart': '/chapel/notifications',
+  'lib/screens/finance/finance_shell.dart': '/finance/notifications',
 };
 
 void main() {
