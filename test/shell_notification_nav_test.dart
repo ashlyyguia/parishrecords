@@ -8,6 +8,7 @@ const shells = {
   'lib/screens/staff/staff_shell.dart': '/staff/notifications',
   'lib/screens/chapel/chapel_shell.dart': '/chapel/notifications',
   'lib/screens/finance/finance_shell.dart': '/finance/notifications',
+  'lib/screens/user/user_shell.dart': '/user/notifications',
 };
 
 void main() {

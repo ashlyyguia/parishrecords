@@ -3,9 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/app_colors.dart';
-import '../../app/notification_routes.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/notification_provider.dart';
+import '../../widgets/notification_bell.dart';
 
 class UserShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -236,53 +235,7 @@ class _UserShellState extends ConsumerState<UserShell> {
           ),
           const Spacer(),
           // Actions
-          Container(
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-              shape: BoxShape.circle,
-            ),
-            child: Consumer(
-              builder: (context, ref, _) {
-                final countAsync = ref.watch(
-                  unreadNotificationsCountStreamProvider,
-                );
-                final count = countAsync.value ?? 0;
-                return Stack(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.notifications_outlined),
-                      onPressed: () => context.go(
-                        notificationsRouteForRole(
-                          ref.read(authProvider).user?.role,
-                        ),
-                      ),
-                      tooltip: 'Notifications',
-                    ),
-                    if (count > 0)
-                      Positioned(
-                        right: 8,
-                        top: 8,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: const BoxDecoration(
-                            color: Colors.red,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Text(
-                            count > 9 ? '9+' : count.toString(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
+          const NotificationBell(),
           const SizedBox(width: 16),
           // User Menu
           PopupMenuButton<String>(
