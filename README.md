@@ -222,7 +222,7 @@ story; the steps below apply it.
 |---|---|---|---|
 | Flutter → backend base URL | `BACKEND_URL` dart-define | `http://localhost:3000` (built-in default) | Railway URL, from `dart_define.json` |
 | Backend HTTP port | `PORT` in `backend/.env` | `3000` | assigned by Railway |
-| Backend → CV grid service | `OCR_SERVICE_URL` in `backend/.env` | `http://127.0.0.1:8000` | `https://zestful-creation-production-e8fa3d43.up.railway.app` (Railway) |
+| Backend → CV grid service | `OCR_SERVICE_URL` in `backend/.env` | `http://127.0.0.1:8000` | `https://merry-reflection-production-64277c65.up.railway.app` (Railway) |
 | Backend ↔ CV shared secret | `OCR_SERVICE_KEY` (both sides) | `dev-key` | long random string, identical on both |
 | Handwriting text OCR | `OCRSPACE_API_KEY` in `backend/.env` | your ocr.space key | same (this hop is **always** cloud) |
 | Allowed browser origins | `ALLOWED_ORIGINS` in `backend/.env` | `http://localhost:3000,http://127.0.0.1:3000` | your deployed web origin |
@@ -315,7 +315,7 @@ build you're testing.
 - Start command: `node src/server.js` (see `backend/railway.json` / `Procfile`)
 - Health check: `/health`
 - `PORT` is injected by Railway — do not hardcode it.
-- Set the production env vars in the Railway dashboard: `OCR_SERVICE_URL=https://zestful-creation-production-e8fa3d43.up.railway.app`, a strong `OCR_SERVICE_KEY` (matching the VPS), `OCRSPACE_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `ALLOWED_ORIGINS`, and the EmailJS keys.
+- Set the production env vars in the Railway dashboard: `OCR_SERVICE_URL=https://merry-reflection-production-64277c65.up.railway.app`, a strong `OCR_SERVICE_KEY` (matching the VPS), `OCRSPACE_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `ALLOWED_ORIGINS`, and the EmailJS keys.
 
 **CV grid service — VPS** (`187.53.141.101`):
 - Start bound to all interfaces so Railway can reach it:
@@ -332,7 +332,7 @@ firebase deploy --only hosting
 `dart_define.json` holds the production backend URL:
 
 ```json
-{ "BACKEND_URL": "https://parishrecords-production-adc58400.up.railway.app" }
+{ "BACKEND_URL": "https://parishrecords-production-f20d4ebe.up.railway.app" }
 ```
 
 How the two commands split the work:
