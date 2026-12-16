@@ -1,4 +1,7 @@
 jest.mock('../firebase_admin', () => ({ getAdmin: jest.fn() }));
+jest.mock('../services/email', () => ({
+  sendChapelPresidentWelcomeEmail: jest.fn(async () => ({ sent: true, transport: 'smtp' })),
+}));
 jest.mock('../middleware/auth', () => ({
   verifyFirebaseToken: (req, res, next) => { req.user = { uid: 'admin1', admin: true }; next(); },
   requireAdmin: (req, res, next) => next(),
@@ -8,6 +11,7 @@ const express = require('express');
 const request = require('supertest');
 const { getAdmin } = require('../firebase_admin');
 const router = require('./admin_firestore');
+const emailService = require('../services/email');
 
 // barangayNames: undefined -> settings/barangays doc missing; array -> doc with that list.
 function fakeAdmin({ barangayNames } = {}) {
@@ -30,7 +34,10 @@ function fakeAdmin({ barangayNames } = {}) {
           }
           return { exists: false, data: () => undefined };
         },
-        set: async (data) => { writes[`${name}/${id}`] = data; },
+        set: async (data, opts) => {
+          const key = `${name}/${id}`;
+          writes[key] = opts && opts.merge ? { ...(writes[key] || {}), ...data } : data;
+        },
       }),
       where: () => ({ get: async () => ({ docs: [] }) }),
     })),
@@ -114,5 +121,60 @@ describe('POST /api/admin/users barangay', () => {
       .send({ ...base, role: 'staff', barangay: 'Poblacion' });
     expect(res.status).toBe(200);
     expect(fake.writes['users/new1']).not.toHaveProperty('barangay');
+  });
+});
+
+describe('POST /api/admin/users chapel president welcome email', () => {
+  beforeEach(() => {
+    emailService.sendChapelPresidentWelcomeEmail.mockReset();
+    emailService.sendChapelPresidentWelcomeEmail.mockResolvedValue({ sent: true, transport: 'smtp' });
+  });
+
+  test('sends the welcome email with the barangay and records it', async () => {
+    const fake = fakeAdmin();
+    const res = await request(appWith(fake))
+      .post('/api/admin/users')
+      .send({ ...base, role: 'chapel_president', assignedBarangays: ['Poblacion'] });
+    expect(res.status).toBe(200);
+    expect(emailService.sendChapelPresidentWelcomeEmail)
+      .toHaveBeenCalledWith('new@example.com', 'New Person', 'Poblacion');
+    expect(res.body.welcomeEmail).toEqual({ sent: true, transport: 'smtp' });
+    expect(fake.writes['users/new1'].role).toBe('chapel_president');
+    expect(typeof fake.writes['users/new1'].welcome_email_sent_at).toBe('string');
+  });
+
+  test('still creates the user when the email throws', async () => {
+    emailService.sendChapelPresidentWelcomeEmail.mockRejectedValue(new Error('smtp down'));
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const fake = fakeAdmin();
+    const res = await request(appWith(fake))
+      .post('/api/admin/users')
+      .send({ ...base, role: 'chapel_president', assignedBarangays: ['Poblacion'] });
+    spy.mockRestore();
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.welcomeEmail).toEqual({ sent: false, transport: null });
+    expect(fake.writes['users/new1']).not.toHaveProperty('welcome_email_sent_at');
+  });
+
+  test('does not record the email when no transport sent it', async () => {
+    emailService.sendChapelPresidentWelcomeEmail.mockResolvedValue({ sent: false, transport: 'none' });
+    const fake = fakeAdmin();
+    const res = await request(appWith(fake))
+      .post('/api/admin/users')
+      .send({ ...base, role: 'chapel_president', assignedBarangays: ['Poblacion'] });
+    expect(res.status).toBe(200);
+    expect(res.body.welcomeEmail).toEqual({ sent: false, transport: 'none' });
+    expect(fake.writes['users/new1']).not.toHaveProperty('welcome_email_sent_at');
+  });
+
+  test('other roles get no welcome email and no welcomeEmail key', async () => {
+    const fake = fakeAdmin();
+    const res = await request(appWith(fake))
+      .post('/api/admin/users')
+      .send({ ...base, role: 'staff' });
+    expect(res.status).toBe(200);
+    expect(emailService.sendChapelPresidentWelcomeEmail).not.toHaveBeenCalled();
+    expect(res.body).not.toHaveProperty('welcomeEmail');
   });
 });

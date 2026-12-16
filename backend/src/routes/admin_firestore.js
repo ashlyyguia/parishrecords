@@ -2,6 +2,7 @@ const express = require('express');
 
 const { getAdmin } = require('../firebase_admin');
 const { verifyFirebaseToken, requireAdmin } = require('../middleware/auth');
+const emailService = require('../services/email');
 
 const router = express.Router();
 
@@ -758,6 +759,24 @@ router.get('/analytics', async (_req, res) => {
   }
 });
 
+// Welcome email for a newly created Chapel President. Best effort: any
+// failure is logged and reported, never allowed to fail the account creation.
+async function sendChapelWelcome(db, uid, email, displayName, barangay) {
+  try {
+    const result = await emailService.sendChapelPresidentWelcomeEmail(email, displayName, barangay);
+    if (result && result.sent) {
+      await db.collection('users').doc(uid).set(
+        { welcome_email_sent_at: new Date().toISOString() },
+        { merge: true },
+      );
+    }
+    return { sent: !!(result && result.sent), transport: (result && result.transport) || null };
+  } catch (error) {
+    console.error(`[chapel-welcome-email] Not sent to ${email}:`, error);
+    return { sent: false, transport: null };
+  }
+}
+
 // POST /api/admin/users - Create new user
 router.post('/users', async (req, res) => {
   try {
@@ -879,6 +898,10 @@ router.post('/users', async (req, res) => {
       ...(role === 'parishioner' ? { barangay } : {}),
     });
 
+    const welcomeEmail = role === 'chapel_president'
+      ? await sendChapelWelcome(db, userRecord.uid, email, displayName, assignedBarangays[0])
+      : null;
+
     return res.json({
       success: true,
       message: 'User created successfully',
@@ -888,6 +911,7 @@ router.post('/users', async (req, res) => {
         displayName,
         role,
       },
+      ...(welcomeEmail ? { welcomeEmail } : {}),
     });
   } catch (error) {
     console.error('Create user error:', error);
