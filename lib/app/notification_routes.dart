@@ -152,7 +152,11 @@ String? sanitizeNotificationRoute(String? route, String? role) {
     return normalizedRole == 'chapel_president' ? r : null;
   }
   if (r.startsWith('/staff/')) {
-    return normalizedRole == 'staff' || normalizedRole == 'admin' ? r : null;
+    if (normalizedRole == 'admin') {
+      // Admins have no /staff shell access; map to the matching admin page.
+      return '/admin/${r.substring('/staff/'.length)}';
+    }
+    return normalizedRole == 'staff' ? r : null;
   }
   if (r.startsWith('/finance/')) {
     if (normalizedRole == 'finance') return r;
