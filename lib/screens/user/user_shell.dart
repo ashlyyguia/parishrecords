@@ -87,6 +87,9 @@ class _UserShellState extends ConsumerState<UserShell> {
   ];
 
   int _getIndexFromLocation(String location) {
+    // Notifications live in the header bell: no sidebar item is highlighted.
+    if (location.startsWith('/user/notifications')) return -1;
+
     // Special case for new request form: highlight "My Requests" tab
     if (location.startsWith('/records/certificate-request')) {
       for (int i = 0; i < _navItems.length; i++) {
@@ -219,7 +222,9 @@ class _UserShellState extends ConsumerState<UserShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                currentItem.label,
+                location.startsWith('/user/notifications')
+                    ? 'Notifications'
+                    : currentItem.label,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: colorScheme.onSurface,

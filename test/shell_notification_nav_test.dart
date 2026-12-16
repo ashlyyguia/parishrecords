@@ -35,6 +35,15 @@ void main() {
     });
   }
 
+  test('user shell highlights nothing and titles /user/notifications', () {
+    final src = File('lib/screens/user/user_shell.dart').readAsStringSync();
+    expect(
+      RegExp(r"startsWith\('/user/notifications'\)\) return -1").hasMatch(src),
+      isTrue,
+    );
+    expect(src.contains("'Notifications'"), isTrue);
+  });
+
   test('dead AdminShell file is removed', () {
     expect(File('lib/screens/admin/admin_shell.dart').existsSync(), isFalse);
   });
