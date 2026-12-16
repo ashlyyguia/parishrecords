@@ -52,12 +52,22 @@ class NotificationPanel extends StatelessWidget {
       final items = visibleItems(data);
       body = items.isEmpty
           ? _message(context, Icons.notifications_none, "You're all caught up")
-          : ListView.separated(
-              shrinkWrap: true,
-              padding: EdgeInsets.zero,
-              itemCount: items.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (context, i) => _row(context, items[i]),
+          : ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(scrollbars: false),
+              child: SingleChildScrollView(
+                primary: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < items.length; i++) ...[
+                      if (i > 0) const Divider(height: 1),
+                      _row(context, items[i]),
+                    ],
+                  ],
+                ),
+              ),
             );
     } else if (notifications.hasError) {
       body = Padding(
@@ -65,7 +75,10 @@ class NotificationPanel extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text("Couldn't load notifications", style: theme.textTheme.bodyMedium),
+            Text(
+              "Couldn't load notifications",
+              style: theme.textTheme.bodyMedium,
+            ),
             const SizedBox(height: 8),
             TextButton(onPressed: onRetry, child: const Text('Retry')),
           ],
@@ -95,7 +108,9 @@ class NotificationPanel extends StatelessWidget {
                       'Notifications',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   if (unread > 0) ...[
@@ -105,13 +120,18 @@ class NotificationPanel extends StatelessWidget {
                         '$unread unread',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ],
                   const Spacer(),
                   if (unread > 0)
-                    TextButton(onPressed: onMarkAllRead, child: const Text('Mark all as read')),
+                    TextButton(
+                      onPressed: onMarkAllRead,
+                      child: const Text('Mark all as read'),
+                    ),
                 ],
               ),
             ),
@@ -167,7 +187,9 @@ class NotificationPanel extends StatelessWidget {
                       n.body,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
                 ],
               ),
@@ -175,7 +197,9 @@ class NotificationPanel extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               formatRelativeTime(n.createdAt, now: now),
-              style: theme.textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
