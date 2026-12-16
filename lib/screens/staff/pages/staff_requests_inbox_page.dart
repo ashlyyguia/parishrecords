@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../app/app_colors.dart';
+import '../../../providers/requests_provider.dart';
 import '../../../services/requests_pager.dart';
 import '../../../services/requests_repository.dart';
 import '../../../utils/request_filter.dart';
@@ -45,6 +46,7 @@ class _StaffRequestsInboxPageState
   }
 
   void _reload() {
+    ref.invalidate(certificateRequestsProvider(100));
     _pager.refresh();
   }
 

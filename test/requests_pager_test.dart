@@ -82,4 +82,27 @@ void main() {
     await first;
     expect(pager.rows.map((r) => r['request_id']), ['new']);
   });
+
+  test('setRange clears rows and cursor while the new range loads', () async {
+    Completer<RequestsPage>? pending;
+    final pager = RequestsPager(({from, to, cursor}) {
+      if (pending != null) return pending!.future;
+      return Future.value(
+          RequestsPage(rows: [row('a')], cursor: 'c1', hasMore: true));
+    });
+    await pager.refresh();
+    expect(pager.rows, isNotEmpty);
+    expect(pager.hasMore, isTrue);
+
+    pending = Completer<RequestsPage>();
+    final reload = pager.setRange(DateTime(2026, 2, 1), DateTime(2026, 2, 28));
+    expect(pager.rows, isEmpty);
+    expect(pager.hasMore, isFalse);
+    expect(pager.loading, isTrue);
+
+    pending.complete(RequestsPage(rows: [row('b')], cursor: null, hasMore: false));
+    await reload;
+    expect(pager.rows.map((r) => r['request_id']), ['b']);
+    expect(pager.loading, isFalse);
+  });
 }

@@ -35,6 +35,9 @@ class RequestsPager extends ChangeNotifier {
   Future<void> setRange(DateTime? from, DateTime? to) {
     _from = from;
     _to = to;
+    _rows = const [];
+    _cursor = null;
+    _hasMore = false;
     return refresh();
   }
 
