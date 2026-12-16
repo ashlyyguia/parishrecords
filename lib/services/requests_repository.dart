@@ -8,6 +8,41 @@ import '../utils/verification.dart';
 import 'certificate_fee_repository.dart';
 import 'notifications_repository.dart';
 
+/// Firestore range for a From/To date filter: 00:00 on [from] (inclusive) to
+/// 00:00 the day after [to] (exclusive), local time.
+({DateTime? start, DateTime? endExclusive}) requestDateBounds(
+  DateTime? from,
+  DateTime? to,
+) {
+  return (
+    start: from == null ? null : DateTime(from.year, from.month, from.day),
+    endExclusive: to == null ? null : DateTime(to.year, to.month, to.day + 1),
+  );
+}
+
+/// One page of admin/staff requests from [RequestsRepository.listPage].
+class RequestsPage {
+  const RequestsPage({
+    required this.rows,
+    required this.cursor,
+    required this.hasMore,
+  });
+
+  final List<Map<String, dynamic>> rows;
+
+  /// Pass back to `listPage(cursor:)` for the next page. Opaque.
+  final Object? cursor;
+
+  /// Firestore returned a full page, so there may be more.
+  final bool hasMore;
+}
+
+class _RequestsCursor {
+  const _RequestsCursor(this.field, this.last);
+  final String field;
+  final DocumentSnapshot<Map<String, dynamic>> last;
+}
+
 class RequestsRepository {
   final NotificationsRepository _notifications = NotificationsRepository();
   static const Duration _timeout = Duration(seconds: 12);
@@ -66,16 +101,22 @@ class RequestsRepository {
           );
     }
 
-    String toIso(dynamic val) {
-      if (val == null) return '';
-      if (val is Timestamp) return val.toDate().toIso8601String();
-      if (val is DateTime) return val.toIso8601String();
-      return val.toString();
-    }
+    return _mapRequestDocs(snap.docs);
+  }
 
-    // Admin/staff only see requests the Chapel President verified (requests
-    // made before Chapel President verification have no chapel_status).
-    return snap.docs
+  static String _toIso(dynamic val) {
+    if (val == null) return '';
+    if (val is Timestamp) return val.toDate().toIso8601String();
+    if (val is DateTime) return val.toIso8601String();
+    return val.toString();
+  }
+
+  // Admin/staff only see requests the Chapel President verified (requests
+  // made before Chapel President verification have no chapel_status).
+  List<Map<String, dynamic>> _mapRequestDocs(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    return docs
         .where((doc) => chapelStatus(doc.data()) == VerificationStatus.verified)
         .map((doc) {
       final d = doc.data();
@@ -89,15 +130,66 @@ class RequestsRepository {
             d['certificate_for_name'] ?? d['requester_name'],
         'submitted_by_name': d['submitted_by_name'],
         'status': d['status'] ?? 'pending',
-        'requested_at': toIso(
+        'requested_at': _toIso(
           d['requested_at'] ?? d['created_at'] ?? d['createdAt'],
         ),
-        'processed_at': toIso(d['processed_at']),
+        'processed_at': _toIso(d['processed_at']),
         'processed_by': d['processed_by'],
         'notification_sent': d['notification_sent'] == true,
         'created_by_uid': d['created_by_uid'],
       };
     }).toList();
+  }
+
+  /// One page of requests for the admin/staff Requests pages, newest first.
+  /// With [from]/[to], Firestore returns only that `requested_at` range. Range
+  /// and order use the same field, so no composite index is needed.
+  /// `hasMore` counts fetched documents, not returned rows, because
+  /// [_mapRequestDocs] drops requests the Chapel President hasn't verified.
+  Future<RequestsPage> listPage({
+    int limit = 100,
+    DateTime? from,
+    DateTime? to,
+    Object? cursor,
+  }) async {
+    final c = cursor is _RequestsCursor ? cursor : null;
+    final bounds = requestDateBounds(from, to);
+
+    Future<QuerySnapshot<Map<String, dynamic>>> run(String field) {
+      Query<Map<String, dynamic>> q =
+          FirebaseFirestore.instance.collection('requests');
+      final start = bounds.start;
+      final end = bounds.endExclusive;
+      if (start != null) {
+        q = q.where(field, isGreaterThanOrEqualTo: Timestamp.fromDate(start));
+      }
+      if (end != null) {
+        q = q.where(field, isLessThan: Timestamp.fromDate(end));
+      }
+      q = q.orderBy(field, descending: true);
+      if (c != null) q = q.startAfterDocument(c.last);
+      return q.limit(limit).get().timeout(
+            _timeout,
+            onTimeout: () => throw TimeoutException('Requests list timed out'),
+          );
+    }
+
+    var field = c?.field ?? 'requested_at';
+    QuerySnapshot<Map<String, dynamic>> snap;
+    try {
+      snap = await run(field);
+    } catch (_) {
+      // Same fallback as list(): older data may only sort by created_at.
+      if (c != null || field == 'created_at') rethrow;
+      field = 'created_at';
+      snap = await run(field);
+    }
+
+    return RequestsPage(
+      rows: _mapRequestDocs(snap.docs),
+      cursor: snap.docs.isEmpty ? null : _RequestsCursor(field, snap.docs.last),
+      hasMore: snap.docs.length == limit,
+    );
   }
 
   Future<void> create({
