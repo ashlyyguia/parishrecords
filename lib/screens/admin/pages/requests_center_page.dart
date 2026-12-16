@@ -2,7 +2,9 @@
 
 import 'package:flutter/material.dart';
 import '../../../services/requests_repository.dart';
-import '../../../widgets/app_search_bar.dart';
+import '../../../services/requests_pager.dart';
+import '../../../utils/request_filter.dart';
+import '../../../widgets/request_filter_bar.dart';
 import '../../../widgets/request_record_check.dart';
 import '../../../widgets/reject_request_dialog.dart';
 import '../../../widgets/verify_request_dialog.dart';
@@ -22,8 +24,11 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
   final RequestsRepository _repo = RequestsRepository();
   final TextEditingController _searchCtrl = TextEditingController();
 
-  Future<List<Map<String, dynamic>>>? _requestsFuture;
-  String _filterStatus = 'all';
+  late final RequestsPager _pager = RequestsPager(
+    ({from, to, cursor}) =>
+        _repo.listPage(limit: 100, from: from, to: to, cursor: cursor),
+  );
+  RequestFilter _filter = const RequestFilter();
 
   @override
   void initState() {
@@ -32,9 +37,22 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
   }
 
   void _loadRequests() {
-    setState(() {
-      _requestsFuture = _repo.list(limit: 100);
-    });
+    _pager.refresh();
+  }
+
+  void _onFilterChanged(RequestFilter next) {
+    final rangeChanged = next.from != _filter.from || next.to != _filter.to;
+    setState(() => _filter = next);
+    if (rangeChanged) _pager.setRange(next.from, next.to);
+  }
+
+  Future<void> _loadMore() async {
+    final ok = await _pager.loadMore();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't load more requests")),
+      );
+    }
   }
 
   /// Checks a pending request against the parish register; approval is
@@ -172,6 +190,7 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _pager.dispose();
     super.dispose();
   }
 
@@ -237,52 +256,30 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
               Container(
                 decoration: AdminDesignSystem.cardDecoration(context),
                 padding: const EdgeInsets.all(16),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isNarrow = constraints.maxWidth < 720;
-                    return Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        // Search Field
-                        SizedBox(
-                          width: isNarrow ? constraints.maxWidth : 340,
-                          child: AppSearchBar(
-                            controller: _searchCtrl,
-                            hintText: 'Search requests...',
-                            onChanged: (_) => setState(() {}),
-                          ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: RequestFilterBar(
+                        filter: _filter,
+                        searchController: _searchCtrl,
+                        onChanged: _onFilterChanged,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Refresh Button
+                    FilledButton.icon(
+                      onPressed: _loadRequests,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Refresh'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
                         ),
-
-                        // Status Filter
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _statusChip('All', 'all'),
-                            _statusChip('Pending', 'pending'),
-                            _statusChip('Verified', 'verified'),
-                            _statusChip('Approved', 'approved'),
-                            _statusChip('Rejected', 'rejected'),
-                          ],
-                        ),
-
-                        // Refresh Button
-                        FilledButton.icon(
-                          onPressed: _loadRequests,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Refresh'),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
@@ -292,118 +289,10 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
               Expanded(
                 child: Container(
                   decoration: AdminDesignSystem.cardDecoration(context),
-                  child: FutureBuilder<List<Map<String, dynamic>>>(
-                    future: _requestsFuture,
-                    builder: (context, snap) {
-                      if (snap.connectionState == ConnectionState.waiting) {
-                        return const Center(
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        );
-                      }
-                      if (snap.hasError) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.error_outline,
-                                  size: 48,
-                                  color: colorScheme.error,
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'Failed to load requests',
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  '${snap.error}',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.error,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                OutlinedButton.icon(
-                                  onPressed: _loadRequests,
-                                  icon: const Icon(Icons.refresh_rounded),
-                                  label: const Text('Retry'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }
-
-                      var requests = snap.data ?? [];
-
-                      // Apply status filter
-                      if (_filterStatus != 'all') {
-                        requests = requests
-                            .where(
-                              (r) =>
-                                  (r['status']?.toString().toLowerCase() ??
-                                      'pending') ==
-                                  _filterStatus,
-                            )
-                            .toList();
-                      }
-
-                      // Apply search filter
-                      final searchQuery = _searchCtrl.text.trim().toLowerCase();
-                      if (searchQuery.isNotEmpty) {
-                        requests = requests
-                            .where(
-                              (r) => r.values.any(
-                                (v) => v.toString().toLowerCase().contains(
-                                  searchQuery,
-                                ),
-                              ),
-                            )
-                            .toList();
-                      }
-
-                      if (requests.isEmpty) {
-                        return Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.inbox_outlined,
-                                size: 64,
-                                color: colorScheme.outline,
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'No requests found',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Requests will appear here when submitted',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colorScheme.outlineVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }
-
-                      return ListView.separated(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: requests.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
-                        itemBuilder: (context, index) {
-                          final request = requests[index];
-                          return _buildRequestCard(context, request);
-                        },
-                      );
-                    },
+                  child: ListenableBuilder(
+                    listenable: _pager,
+                    builder: (context, _) =>
+                        _buildRequestsList(context, theme, colorScheme),
                   ),
                 ),
               ),
@@ -414,11 +303,109 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
     );
   }
 
-  Widget _statusChip(String label, String value) {
-    return AppFilterChip(
-      label: label,
-      selected: _filterStatus == value,
-      onTap: () => setState(() => _filterStatus = value),
+  Widget _buildRequestsList(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colorScheme,
+  ) {
+    if (_pager.loading && _pager.rows.isEmpty) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    }
+    if (_pager.error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error_outline, size: 48, color: colorScheme.error),
+              const SizedBox(height: 16),
+              Text('Failed to load requests', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Text(
+                '${_pager.error}',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.error,
+                ),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: _loadRequests,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final requests = _filter.apply(_pager.rows);
+
+    if (requests.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.inbox_outlined, size: 64, color: colorScheme.outline),
+            const SizedBox(height: 16),
+            Text(
+              _filter.isActive
+                  ? 'No requests match your filters'
+                  : 'No requests found',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: colorScheme.outline,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _pager.hasMore
+                  ? 'Only the newest ${_pager.rows.length} requests were searched.'
+                  : _filter.isActive
+                  ? 'Try a different search or clear the filters'
+                  : 'Requests will appear here when submitted',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.outlineVariant,
+              ),
+            ),
+            if (_pager.hasMore) ...[
+              const SizedBox(height: 16),
+              _loadMoreButton(),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: requests.length + (_pager.hasMore ? 1 : 0),
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        if (index == requests.length) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: _loadMoreButton()),
+          );
+        }
+        return _buildRequestCard(context, requests[index]);
+      },
+    );
+  }
+
+  Widget _loadMoreButton() {
+    return OutlinedButton.icon(
+      onPressed: _pager.loadingMore ? null : _loadMore,
+      icon: _pager.loadingMore
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.expand_more),
+      label: const Text('Load more'),
     );
   }
 
