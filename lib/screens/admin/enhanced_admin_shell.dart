@@ -659,7 +659,6 @@ class _AdminShellState extends ConsumerState<EnhancedAdminShell> {
     required IconData icon,
     required VoidCallback onTap,
     required ColorScheme colorScheme,
-    Widget? badge,
   }) {
     return GestureDetector(
       onTap: onTap,
@@ -669,8 +668,7 @@ class _AdminShellState extends ConsumerState<EnhancedAdminShell> {
           color: colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(10),
         ),
-        child:
-            badge ?? Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
+        child: Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
       ),
     );
   }
