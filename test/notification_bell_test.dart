@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,10 +10,15 @@ import 'package:parishrecord/services/notifications_repository.dart';
 import 'package:parishrecord/widgets/notification_bell.dart';
 
 class FakeRepo extends NotificationsRepository {
+  FakeRepo({this.hangSetRead = false});
+  final bool hangSetRead;
   final List<String> setReadIds = [];
   final List<List<String>> bulkCalls = [];
   @override
-  Future<void> setRead(String id, bool read) async => setReadIds.add(id);
+  Future<void> setRead(String id, bool read) {
+    setReadIds.add(id);
+    return hangSetRead ? Completer<void>().future : Future.value();
+  }
   @override
   Future<void> bulkSetRead(List<String> ids, bool read) async => bulkCalls.add(ids);
 }
@@ -25,8 +32,12 @@ LocalNotification n(String id, {bool read = false, String? type}) => LocalNotifi
       type: type,
     );
 
-Future<FakeRepo> pumpBell(WidgetTester tester, List<LocalNotification> list) async {
-  final repo = FakeRepo();
+Future<FakeRepo> pumpBell(
+  WidgetTester tester,
+  List<LocalNotification> list, {
+  bool hangSetRead = false,
+}) async {
+  final repo = FakeRepo(hangSetRead: hangSetRead);
   final router = GoRouter(
     initialLocation: '/staff/dashboard',
     routes: [
@@ -72,6 +83,20 @@ void main() {
     await tester.tap(find.byTooltip('Notifications'));
     await tester.pumpAndSettle();
     expect(find.text('Title a'), findsOneWidget);
+    await tester.tap(find.text('Title a'));
+    await tester.pumpAndSettle();
+    expect(repo.setReadIds, ['a']);
+    expect(find.text('REQUESTS PAGE'), findsOneWidget);
+  });
+
+  testWidgets('navigates even when setRead never completes', (tester) async {
+    final repo = await pumpBell(
+      tester,
+      [n('a', type: 'request')],
+      hangSetRead: true,
+    );
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Title a'));
     await tester.pumpAndSettle();
     expect(repo.setReadIds, ['a']);

@@ -33,19 +33,19 @@ class _NotificationBellState extends ConsumerState<NotificationBell> {
 
   Future<void> _open(LocalNotification n) async {
     final router = GoRouter.of(context);
-    _menu.close();
-    if (!n.read) {
-      try {
-        await ref.read(notificationsRepositoryProvider).setRead(n.id, true);
-        ref.invalidate(notificationsProvider);
-      } catch (_) {
-        // Still navigate; the badge catches up on the next 10s refresh.
-      }
-    }
     final role = _role;
+    final repo = ref.read(notificationsRepositoryProvider);
     final route = resolveNotificationTapRoute(notification: n, userRole: role) ??
         notificationsRouteForRole(role);
+    _menu.close();
     router.go(route);
+    if (!n.read) {
+      // Fire and forget: Firestore web writes never resolve while offline, so
+      // navigation must not wait on them. The badge catches up on refresh.
+      repo.setRead(n.id, true).then((_) {
+        if (mounted) ref.invalidate(notificationsProvider);
+      }).catchError((_) {});
+    }
   }
 
   Future<void> _markAllRead(List<LocalNotification> all) async {
@@ -54,6 +54,7 @@ class _NotificationBellState extends ConsumerState<NotificationBell> {
     if (ids.isEmpty) return;
     try {
       await ref.read(notificationsRepositoryProvider).bulkSetRead(ids, true);
+      if (!mounted) return;
       ref.invalidate(notificationsProvider);
     } catch (_) {
       messenger?.showSnackBar(
