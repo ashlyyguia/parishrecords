@@ -206,8 +206,92 @@ ${li('Stay informed with parish announcements and Mass schedules')}
   return { subject, text, html, htmlBody };
 }
 
+/**
+ * Builds the welcome email for a newly created Chapel President. Pure.
+ * Never includes a password: the parish office hands it over in person.
+ */
+function buildChapelPresidentWelcomeEmail({ displayName, email, barangay }) {
+  const trimmed = (displayName || '').toString().trim();
+  const firstName = trimmed ? trimmed.split(/\s+/)[0] : 'Chapel President';
+  const area = (barangay || '').toString().trim();
+  const subject = `Welcome to ${PARISH_NAME} — your Chapel President account is ready`;
+
+  const abilities = [
+    `Review new household registrations from Barangay ${area}`,
+    'Verify registrations that are correct, or return them to the family for correction',
+    'Receive notifications when new registrations need your review',
+  ];
+
+  const text = [
+    `Dear ${firstName},`,
+    '',
+    `Peace be with you! You have been set up as the Chapel President for Barangay ${area} in ${PARISH_NAME}'s online parish records system.`,
+    '',
+    'With your account you can:',
+    ...abilities.map((a) => `  • ${a}`),
+    '',
+    `Sign in at ${APP_URL} using ${email}. The parish office will give you your password.`,
+    '',
+    'If you were not expecting this account, please contact the parish office.',
+    '',
+    'God bless,',
+    `The ${PARISH_NAME} Office`,
+  ].join('\n');
+
+  const li = (t) => `<li style="margin:4px 0">${escapeHtml(t)}</li>`;
+  const html = `<!doctype html>
+<html><body style="margin:0;padding:0;background:#f4f1ea;font-family:Georgia,'Times New Roman',serif;color:#2b2b2b">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ea;padding:24px 0">
+<tr><td align="center">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e6dfd0">
+<tr><td style="background:#5b2c83;padding:24px 28px;color:#ffffff">
+<div style="font-size:13px;letter-spacing:2px;text-transform:uppercase;opacity:.85">${escapeHtml(PARISH_NAME)}</div>
+<div style="font-size:24px;margin-top:6px">Welcome, Chapel President</div>
+</td></tr>
+<tr><td style="padding:28px;font-size:16px;line-height:1.6">
+<p style="margin:0 0 14px">Dear ${escapeHtml(firstName)},</p>
+<p style="margin:0 0 14px">Peace be with you! You have been set up as the <strong>Chapel President for Barangay ${escapeHtml(area)}</strong> in ${escapeHtml(PARISH_NAME)}'s online parish records system.</p>
+<p style="margin:0 0 6px">With your account you can:</p>
+<ul style="margin:0 0 16px;padding-left:20px">
+${abilities.map(li).join('\n')}
+</ul>
+<p style="margin:0 0 22px">Sign in using <strong>${escapeHtml(email)}</strong>. The parish office will give you your password.</p>
+<p style="margin:0 0 22px"><a href="${escapeHtml(APP_URL)}" style="display:inline-block;background:#5b2c83;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-family:Arial,sans-serif;font-size:15px">Open ${escapeHtml(PARISH_NAME)}</a></p>
+<p style="margin:0 0 4px;font-size:13px;color:#6b6b6b">If you were not expecting this account, please contact the parish office.</p>
+</td></tr>
+<tr><td style="padding:18px 28px;background:#faf7f0;font-size:14px;color:#555">God bless,<br>The ${escapeHtml(PARISH_NAME)} Office</td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
+
+  const htmlBody = html
+    .replace(/^[\s\S]*?<body[^>]*>/i, '')
+    .replace(/<\/body>[\s\S]*$/i, '')
+    .trim();
+
+  return { subject, text, html, htmlBody };
+}
+
+function emailjsTemplateConfigured(templateId) {
+  return !!(EMAILJS_SERVICE_ID && EMAILJS_PUBLIC_KEY && templateId);
+}
+
 function emailjsWelcomeConfigured() {
-  return !!(EMAILJS_SERVICE_ID && EMAILJS_PUBLIC_KEY && process.env.EMAILJS_WELCOME_TEMPLATE_ID);
+  return emailjsTemplateConfigured(process.env.EMAILJS_WELCOME_TEMPLATE_ID);
+}
+
+/** Posts one EmailJS template send; throws on a non-2xx response. */
+async function postEmailjsTemplate(templateId, templateParams) {
+  const resp = await postJson('https://api.emailjs.com/api/v1.0/email/send', {
+    service_id: EMAILJS_SERVICE_ID,
+    template_id: templateId,
+    user_id: EMAILJS_PUBLIC_KEY,
+    ...(EMAILJS_PRIVATE_KEY ? { accessToken: EMAILJS_PRIVATE_KEY } : {}),
+    template_params: templateParams,
+  });
+  if (resp.statusCode < 200 || resp.statusCode >= 300) {
+    throw new Error(`EmailJS send failed: ${resp.statusCode} ${resp.body || ''}`);
+  }
 }
 
 function welcomeTransport() {
@@ -244,30 +328,21 @@ async function sendWelcomeViaSmtp(to, message) {
 }
 
 async function sendWelcomeViaEmailjs(to, displayName, message) {
-  const resp = await postJson('https://api.emailjs.com/api/v1.0/email/send', {
-    service_id: EMAILJS_SERVICE_ID,
-    template_id: process.env.EMAILJS_WELCOME_TEMPLATE_ID,
-    user_id: EMAILJS_PUBLIC_KEY,
-    ...(EMAILJS_PRIVATE_KEY ? { accessToken: EMAILJS_PRIVATE_KEY } : {}),
-    template_params: {
-      email: to,
-      to_email: to,
-      to_name: displayName || 'Parishioner',
-      // The EmailJS "Welcome" template holds the design itself and only
-      // fills in these plain values (EmailJS escapes HTML inside variables).
-      first_name: ((displayName || '').toString().trim().split(/\s+/)[0]) || 'Parishioner',
-      parish_name: PARISH_NAME,
-      app_url: APP_URL,
-      subject: message.subject,
-      message_html: message.htmlBody,
-      message_text: message.text,
-      from_name: EMAILJS_FROM_NAME || PARISH_NAME,
-      reply_to: EMAILJS_REPLY_TO || undefined,
-    },
+  await postEmailjsTemplate(process.env.EMAILJS_WELCOME_TEMPLATE_ID, {
+    email: to,
+    to_email: to,
+    to_name: displayName || 'Parishioner',
+    // The EmailJS "Welcome" template holds the design itself and only
+    // fills in these plain values (EmailJS escapes HTML inside variables).
+    first_name: ((displayName || '').toString().trim().split(/\s+/)[0]) || 'Parishioner',
+    parish_name: PARISH_NAME,
+    app_url: APP_URL,
+    subject: message.subject,
+    message_html: message.htmlBody,
+    message_text: message.text,
+    from_name: EMAILJS_FROM_NAME || PARISH_NAME,
+    reply_to: EMAILJS_REPLY_TO || undefined,
   });
-  if (resp.statusCode < 200 || resp.statusCode >= 300) {
-    throw new Error(`EmailJS send failed: ${resp.statusCode} ${resp.body || ''}`);
-  }
 }
 
 /**
@@ -301,9 +376,59 @@ async function sendWelcomeEmail(to, displayName) {
   return { sent: false, transport };
 }
 
+/**
+ * Sends the Chapel President welcome email. Returns { sent, transport }.
+ * Same order as sendWelcomeEmail: SMTP first, EmailJS (with
+ * EMAILJS_CHAPEL_WELCOME_TEMPLATE_ID) as fallback. The parishioner EmailJS
+ * template is never used: its wording is parishioner-specific.
+ * Throws only when every configured transport fails.
+ */
+async function sendChapelPresidentWelcomeEmail(to, displayName, barangay) {
+  const message = buildChapelPresidentWelcomeEmail({ displayName, email: to, barangay });
+  const templateId = process.env.EMAILJS_CHAPEL_WELCOME_TEMPLATE_ID;
+  const emailjsReady = emailjsTemplateConfigured(templateId);
+  const trimmed = (displayName || '').toString().trim();
+  const sendEmailjs = () => postEmailjsTemplate(templateId, {
+    email: to,
+    to_email: to,
+    to_name: trimmed || 'Chapel President',
+    first_name: trimmed ? trimmed.split(/\s+/)[0] : 'Chapel President',
+    barangay: (barangay || '').toString().trim(),
+    parish_name: PARISH_NAME,
+    app_url: APP_URL,
+    subject: message.subject,
+    message_html: message.htmlBody,
+    message_text: message.text,
+    from_name: EMAILJS_FROM_NAME || PARISH_NAME,
+    reply_to: EMAILJS_REPLY_TO || undefined,
+  });
+
+  if (process.env.SMTP_HOST) {
+    try {
+      await sendWelcomeViaSmtp(to, message);
+      return { sent: true, transport: 'smtp' };
+    } catch (e) {
+      if (!emailjsReady) throw e;
+      console.warn(`[chapel-welcome-email] SMTP failed (${e.message}); trying EmailJS.`);
+      await sendEmailjs();
+      return { sent: true, transport: 'emailjs' };
+    }
+  }
+
+  if (emailjsReady) {
+    await sendEmailjs();
+    return { sent: true, transport: 'emailjs' };
+  }
+
+  console.warn(`[chapel-welcome-email] No email transport configured; not sent to ${to}.`);
+  return { sent: false, transport: 'none' };
+}
+
 module.exports = {
   sendVerificationCodeEmail,
   buildWelcomeEmail,
   sendWelcomeEmail,
   welcomeTransport,
+  buildChapelPresidentWelcomeEmail,
+  sendChapelPresidentWelcomeEmail,
 };
