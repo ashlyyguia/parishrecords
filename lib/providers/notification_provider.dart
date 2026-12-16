@@ -59,3 +59,10 @@ final unreadNotificationsCountStreamProvider =
           .watch(notificationsProvider)
           .whenData((list) => list.where((n) => !n.read && !n.archived).length);
     });
+
+/// Role of the signed-in user (null when signed out). Widgets that only need
+/// the role watch this instead of [authProvider], so tests can override it
+/// without starting Firebase Auth.
+final currentUserRoleProvider = Provider<String?>((ref) {
+  return ref.watch(authProvider).user?.role;
+});
