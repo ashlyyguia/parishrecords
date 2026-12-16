@@ -14,7 +14,7 @@ const router = require('./admin_firestore');
 const emailService = require('../services/email');
 
 // barangayNames: undefined -> settings/barangays doc missing; array -> doc with that list.
-function fakeAdmin({ barangayNames } = {}) {
+function fakeAdmin({ barangayNames, failMergeWrite } = {}) {
   const writes = {};
   const auth = {
     getUserByEmail: jest.fn(async () => {
@@ -35,6 +35,7 @@ function fakeAdmin({ barangayNames } = {}) {
           return { exists: false, data: () => undefined };
         },
         set: async (data, opts) => {
+          if (failMergeWrite && opts && opts.merge) throw new Error('write failed');
           const key = `${name}/${id}`;
           writes[key] = opts && opts.merge ? { ...(writes[key] || {}), ...data } : data;
         },
@@ -146,15 +147,52 @@ describe('POST /api/admin/users chapel president welcome email', () => {
   test('still creates the user when the email throws', async () => {
     emailService.sendChapelPresidentWelcomeEmail.mockRejectedValue(new Error('smtp down'));
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
-    const fake = fakeAdmin();
-    const res = await request(appWith(fake))
-      .post('/api/admin/users')
-      .send({ ...base, role: 'chapel_president', assignedBarangays: ['Poblacion'] });
-    spy.mockRestore();
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.welcomeEmail).toEqual({ sent: false, transport: null });
-    expect(fake.writes['users/new1']).not.toHaveProperty('welcome_email_sent_at');
+    try {
+      const fake = fakeAdmin();
+      const res = await request(appWith(fake))
+        .post('/api/admin/users')
+        .send({ ...base, role: 'chapel_president', assignedBarangays: ['Poblacion'] });
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.welcomeEmail).toEqual({ sent: false, transport: null });
+      expect(fake.writes['users/new1']).not.toHaveProperty('welcome_email_sent_at');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('gives up on a slow email send and reports a timeout', async () => {
+    process.env.CHAPEL_WELCOME_TIMEOUT_MS = '50';
+    emailService.sendChapelPresidentWelcomeEmail.mockReturnValue(new Promise(() => {}));
+    const spy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const fake = fakeAdmin();
+      const res = await request(appWith(fake))
+        .post('/api/admin/users')
+        .send({ ...base, role: 'chapel_president', assignedBarangays: ['Poblacion'] });
+      expect(res.status).toBe(200);
+      expect(res.body.welcomeEmail).toEqual({ sent: false, transport: 'timeout' });
+      expect(fake.writes['users/new1']).not.toHaveProperty('welcome_email_sent_at');
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      delete process.env.CHAPEL_WELCOME_TIMEOUT_MS;
+    }
+  });
+
+  test('reports sent when the email went out but recording it failed', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const fake = fakeAdmin({ failMergeWrite: true });
+      const res = await request(appWith(fake))
+        .post('/api/admin/users')
+        .send({ ...base, role: 'chapel_president', assignedBarangays: ['Poblacion'] });
+      expect(res.status).toBe(200);
+      expect(res.body.welcomeEmail).toEqual({ sent: true, transport: 'smtp' });
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test('does not record the email when no transport sent it', async () => {

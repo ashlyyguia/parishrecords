@@ -762,19 +762,42 @@ router.get('/analytics', async (_req, res) => {
 // Welcome email for a newly created Chapel President. Best effort: any
 // failure is logged and reported, never allowed to fail the account creation.
 async function sendChapelWelcome(db, uid, email, displayName, barangay) {
+  const timeoutMs = Number(process.env.CHAPEL_WELCOME_TIMEOUT_MS) || 15000;
+  let timer;
+  let result;
   try {
-    const result = await emailService.sendChapelPresidentWelcomeEmail(email, displayName, barangay);
-    if (result && result.sent) {
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+    });
+    result = await Promise.race([
+      emailService.sendChapelPresidentWelcomeEmail(email, displayName, barangay),
+      timeout,
+    ]);
+  } catch (error) {
+    console.error(`[chapel-welcome-email] Not sent to ${email}:`, error);
+    return { sent: false, transport: null };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (result === 'timeout') {
+    console.warn(`[chapel-welcome-email] Gave up waiting for ${email} after ${timeoutMs}ms`);
+    return { sent: false, transport: 'timeout' };
+  }
+
+  const sent = !!(result && result.sent);
+  const transport = (result && result.transport) || null;
+  if (sent) {
+    try {
       await db.collection('users').doc(uid).set(
         { welcome_email_sent_at: new Date().toISOString() },
         { merge: true },
       );
+    } catch (error) {
+      console.error(`[chapel-welcome-email] Sent to ${email} but could not record welcome_email_sent_at:`, error);
     }
-    return { sent: !!(result && result.sent), transport: (result && result.transport) || null };
-  } catch (error) {
-    console.error(`[chapel-welcome-email] Not sent to ${email}:`, error);
-    return { sent: false, transport: null };
   }
+  return { sent, transport };
 }
 
 // POST /api/admin/users - Create new user
