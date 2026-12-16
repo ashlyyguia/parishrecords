@@ -57,4 +57,29 @@ void main() {
     expect(changes.single.isActive, isFalse);
     expect(ctrl.text, isEmpty);
   });
+
+  testWidgets('phone width keeps chips on one scrollable line each',
+      (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final changes =
+        await pump(tester, const RequestFilter(), TextEditingController());
+    expect(tester.takeException(), isNull);
+
+    Finder hScroll(String label) => find.ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is SingleChildScrollView &&
+                w.scrollDirection == Axis.horizontal,
+          ),
+        );
+    expect(hScroll('Pending'), findsOneWidget);
+    expect(hScroll('Baptism'), findsOneWidget);
+
+    await tester.tap(find.text('Pending'));
+    expect(changes.single.status, 'pending');
+  });
 }

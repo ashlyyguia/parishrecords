@@ -39,13 +39,14 @@ class RequestFilterBar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < 720;
+        if (narrow) return _buildNarrow();
         return Wrap(
           spacing: 12,
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             SizedBox(
-              width: narrow ? constraints.maxWidth : 340,
+              width: 340,
               child: AppSearchBar(
                 controller: searchController,
                 hintText: 'Search name, requester, or certificate type',
@@ -105,6 +106,74 @@ class RequestFilterBar extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildNarrow() {
+    Widget chipLine(List<Widget> chips) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (var i = 0; i < chips.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                chips[i],
+              ],
+            ],
+          ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AppSearchBar(
+          controller: searchController,
+          hintText: 'Search name, requester, or certificate type',
+          onChanged: (v) => onChanged(filter.copyWith(query: v)),
+        ),
+        const SizedBox(height: 10),
+        chipLine([
+          for (final s in _statuses)
+            AppFilterChip(
+              label: s.$2,
+              selected: filter.status == s.$1,
+              onTap: () => onChanged(filter.copyWith(status: s.$1)),
+            ),
+        ]),
+        const SizedBox(height: 8),
+        chipLine([
+          for (final t in _types)
+            AppFilterChip(
+              label: t.$2,
+              selected: filter.type == t.$1,
+              onTap: () => onChanged(filter.copyWith(type: t.$1)),
+            ),
+        ]),
+        const SizedBox(height: 10),
+        RecordDateRangeFilters(
+          layout: RecordDateFilterLayout.row,
+          from: filter.from,
+          to: filter.to,
+          onFromChanged: (d) => onChanged(
+            d == null
+                ? filter.copyWith(clearFrom: true)
+                : filter.copyWith(from: d),
+          ),
+          onToChanged: (d) => onChanged(
+            d == null ? filter.copyWith(clearTo: true) : filter.copyWith(to: d),
+          ),
+          onClear: () =>
+              onChanged(filter.copyWith(clearFrom: true, clearTo: true)),
+        ),
+        if (filter.isActive)
+          TextButton.icon(
+            onPressed: () {
+              searchController.clear();
+              onChanged(const RequestFilter());
+            },
+            icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+            label: const Text('Clear filters'),
+          ),
+      ],
     );
   }
 }

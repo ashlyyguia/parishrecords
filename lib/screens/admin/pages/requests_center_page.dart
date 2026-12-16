@@ -256,19 +256,14 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
               Container(
                 decoration: AdminDesignSystem.cardDecoration(context),
                 padding: const EdgeInsets.all(16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: RequestFilterBar(
-                        filter: _filter,
-                        searchController: _searchCtrl,
-                        onChanged: _onFilterChanged,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    // Refresh Button
-                    FilledButton.icon(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final bar = RequestFilterBar(
+                      filter: _filter,
+                      searchController: _searchCtrl,
+                      onChanged: _onFilterChanged,
+                    );
+                    final refresh = FilledButton.icon(
                       onPressed: _loadRequests,
                       icon: const Icon(Icons.refresh),
                       label: const Text('Refresh'),
@@ -278,8 +273,29 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
                           vertical: 12,
                         ),
                       ),
-                    ),
-                  ],
+                    );
+                    if (constraints.maxWidth < 720) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          bar,
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: refresh,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: bar),
+                        const SizedBox(width: 12),
+                        refresh,
+                      ],
+                    );
+                  },
                 ),
               ),
 
