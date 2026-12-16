@@ -511,11 +511,22 @@ class _AdminUserManagementPageState
                 if (!context.mounted) return;
 
                 if (response.statusCode == 200 || response.statusCode == 201) {
+                  Object? welcomeEmail;
+                  try {
+                    final decoded = jsonDecode(response.body);
+                    if (decoded is Map) welcomeEmail = decoded['welcomeEmail'];
+                  } catch (_) {}
+                  final message = createdUserMessage(
+                    role: selectedRole,
+                    email: email,
+                    welcomeEmail: welcomeEmail,
+                  );
                   Navigator.of(dialogContext).pop();
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('User $email created successfully'),
-                      backgroundColor: Colors.green,
+                      content: Text(message.text),
+                      backgroundColor:
+                          message.isWarning ? Colors.orange : Colors.green,
                     ),
                   );
                   setState(() => _refreshKey++);

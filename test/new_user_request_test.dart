@@ -43,4 +43,42 @@ void main() {
     expect(body['assignedBarangays'], ['Poblacion']);
     expect(body.containsKey('barangay'), isFalse);
   });
+
+  group('createdUserMessage', () {
+    test('chapel president with the email sent', () {
+      final m = createdUserMessage(
+        role: 'chapel_president',
+        email: 'cp@example.com',
+        welcomeEmail: {'sent': true, 'transport': 'smtp'},
+      );
+      expect(m.text, 'Chapel President created — welcome email sent to cp@example.com');
+      expect(m.isWarning, isFalse);
+    });
+
+    test('chapel president with the email not sent', () {
+      final m = createdUserMessage(
+        role: 'chapel_president',
+        email: 'cp@example.com',
+        welcomeEmail: {'sent': false, 'transport': 'none'},
+      );
+      expect(m.text,
+          "Chapel President cp@example.com created, but the welcome email couldn't be sent");
+      expect(m.isWarning, isTrue);
+    });
+
+    test('chapel president with no welcomeEmail in the response', () {
+      final m = createdUserMessage(
+        role: 'chapel_president',
+        email: 'cp@example.com',
+        welcomeEmail: null,
+      );
+      expect(m.isWarning, isTrue);
+    });
+
+    test('other roles keep the old message', () {
+      final m = createdUserMessage(role: 'staff', email: 's@example.com');
+      expect(m.text, 'User s@example.com created successfully');
+      expect(m.isWarning, isFalse);
+    });
+  });
 }
