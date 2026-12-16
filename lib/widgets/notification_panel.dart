@@ -9,7 +9,7 @@ import '../utils/relative_time.dart';
 /// Dropdown content shown under the header bell: the newest notifications,
 /// a mark-all action and a link to the full inbox. Pure UI — the bell wires
 /// it to providers.
-class NotificationPanel extends StatelessWidget {
+class NotificationPanel extends StatefulWidget {
   const NotificationPanel({
     super.key,
     required this.notifications,
@@ -39,25 +39,44 @@ class NotificationPanel extends StatelessWidget {
       all.where((n) => !n.read && !n.archived).length;
 
   @override
+  State<NotificationPanel> createState() => _NotificationPanelState();
+}
+
+class _NotificationPanelState extends State<NotificationPanel> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  AsyncValue<List<LocalNotification>> get notifications => widget.notifications;
+  ValueChanged<LocalNotification> get onOpen => widget.onOpen;
+  VoidCallback get onMarkAllRead => widget.onMarkAllRead;
+  VoidCallback get onSeeAll => widget.onSeeAll;
+  VoidCallback get onRetry => widget.onRetry;
+  DateTime? get now => widget.now;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final screenWidth = MediaQuery.of(context).size.width;
     final width = math.min(360.0, screenWidth - 24);
     final data = notifications.value;
-    final unread = data == null ? 0 : unreadCount(data);
+    final unread = data == null ? 0 : NotificationPanel.unreadCount(data);
 
     Widget body;
     if (data != null) {
-      final items = visibleItems(data);
+      final items = NotificationPanel.visibleItems(data);
       body = items.isEmpty
           ? _message(context, Icons.notifications_none, "You're all caught up")
-          : ScrollConfiguration(
-              behavior: ScrollConfiguration.of(
-                context,
-              ).copyWith(scrollbars: false),
+          : Scrollbar(
+              controller: _scroll,
+              thumbVisibility: true,
               child: SingleChildScrollView(
-                primary: false,
+                controller: _scroll,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -103,14 +122,12 @@ class NotificationPanel extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
               child: Row(
                 children: [
-                  Flexible(
-                    child: Text(
-                      'Notifications',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  Text(
+                    'Notifications',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   if (unread > 0) ...[

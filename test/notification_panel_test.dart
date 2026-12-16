@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parishrecord/models/notification.dart';
@@ -23,6 +24,12 @@ Future<void> pumpPanel(
   VoidCallback? onRetry,
 }) {
   return tester.pumpWidget(MaterialApp(
+    builder: (context, child) => MediaQuery(
+      // The test font (Ahem) is far wider than the real UI font; halve the
+      // text scale so the fixed "Notifications" header title fits.
+      data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(0.5)),
+      child: child!,
+    ),
     home: Scaffold(
       body: NotificationPanel(
         notifications: value,
@@ -110,5 +117,49 @@ void main() {
     await pumpPanel(tester, AsyncValue.data([n('a')]), onSeeAll: () => seeAll++);
     await tester.tap(find.text('See all notifications'));
     expect(seeAll, 1);
+  });
+
+  testWidgets('title is never truncated on a narrow surface', (tester) async {
+    // The test font (Ahem) is far wider than the real UI font, so shrink the
+    // title and button text and enlarge the unread label: the unread label
+    // must be the one that gives way, never the "Notifications" title.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(
+        textTheme: const TextTheme(
+          titleSmall: TextStyle(fontSize: 6),
+          bodySmall: TextStyle(fontSize: 20),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(textStyle: const TextStyle(fontSize: 6)),
+        ),
+      ),
+      home: Scaffold(
+        body: NotificationPanel(
+          notifications: AsyncValue.data([for (var i = 0; i < 12; i++) n('$i')]),
+          now: DateTime(2026, 12, 16, 12),
+          onOpen: (_) {},
+          onMarkAllRead: () {},
+          onSeeAll: () {},
+          onRetry: () {},
+        ),
+      ),
+    ));
+    final title = find.text('Notifications');
+    expect(title, findsOneWidget);
+    expect(tester.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse);
+    final unread = find.text('12 unread');
+    expect(tester.renderObject<RenderParagraph>(unread).didExceedMaxLines, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('list shows a visible scrollbar', (tester) async {
+    await pumpPanel(
+      tester,
+      AsyncValue.data([for (var i = 0; i < 8; i++) n('$i')]),
+    );
+    expect(find.byType(Scrollbar), findsOneWidget);
   });
 }

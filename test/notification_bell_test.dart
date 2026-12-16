@@ -46,7 +46,15 @@ Future<FakeRepo> pumpBell(WidgetTester tester, List<LocalNotification> list) asy
       currentUserRoleProvider.overrideWithValue('staff'),
       notificationsRepositoryProvider.overrideWithValue(repo),
     ],
-    child: MaterialApp.router(routerConfig: router),
+    child: MaterialApp.router(
+      routerConfig: router,
+      builder: (context, child) => MediaQuery(
+        // The test font (Ahem) is far wider than the real UI font; halve the
+        // text scale so the fixed "Notifications" header title fits.
+        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(0.5)),
+        child: child!,
+      ),
+    ),
   ));
   await tester.pumpAndSettle();
   return repo;
