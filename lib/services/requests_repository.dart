@@ -689,6 +689,8 @@ class RequestsRepository {
         'ready_at': FieldValue.serverTimestamp(),
       if (newStatus == RequestStatus.completed)
         'released_at': FieldValue.serverTimestamp(),
+      if (newStatus == RequestStatus.rejected && previousStatus != newStatus)
+        'rejected_at': FieldValue.serverTimestamp(),
     };
     if (feeRef != null) {
       patch['fee_donation_id'] = feeRef.id;

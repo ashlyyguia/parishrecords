@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../providers/user_providers.dart';
 import '../../services/requests_repository.dart';
 import '../../services/user_requests_repository.dart';
+import '../../utils/request_timeline.dart';
 import '../../widgets/app_loading.dart';
 import '../../widgets/reject_request_dialog.dart';
 
@@ -45,9 +47,7 @@ class UserRequestDetailScreen extends ConsumerWidget {
           final requestedAt =
               (row['requested_at_display'] ?? row['requested_at'] ?? '')
                   .toString();
-          final timeline = row['timeline'] is List
-              ? (row['timeline'] as List)
-              : const [];
+          final timeline = RequestTimeline.fromRequest(row);
 
           // Only a request the parish office hasn't acted on can be cancelled.
           final cancellable = UserRequestsRepository.canCancel(status);
@@ -174,31 +174,12 @@ class UserRequestDetailScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      if (timeline.isEmpty)
-                        Text(
-                          'No timeline updates yet.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurface.withValues(alpha: 0.7),
-                          ),
-                        )
-                      else
-                        Column(
-                          children: [
-                            for (int i = 0; i < timeline.length; i++)
-                              _TimelineItem(
-                                title:
-                                    (timeline[i] is Map
-                                            ? (timeline[i] as Map)['status']
-                                            : 'update')
-                                        .toString(),
-                                subtitle:
-                                    (timeline[i] is Map
-                                            ? (timeline[i] as Map)['at']
-                                            : null)
-                                        ?.toString(),
-                                isLast: i == timeline.length - 1,
-                              ),
-                          ],
+                      if (timeline.nextStep != null)
+                        _NextStepRow(text: timeline.nextStep!),
+                      for (int i = 0; i < timeline.entries.length; i++)
+                        _TimelineItem(
+                          entry: timeline.entries[i],
+                          isLast: i == timeline.entries.length - 1,
                         ),
                     ],
                   ),
@@ -266,70 +247,138 @@ class UserRequestDetailScreen extends ConsumerWidget {
   }
 }
 
-class _TimelineItem extends StatelessWidget {
-  final String title;
-  final String? subtitle;
-  final bool isLast;
+class _NextStepRow extends StatelessWidget {
+  const _NextStepRow({required this.text});
 
-  const _TimelineItem({
-    required this.title,
-    required this.subtitle,
-    required this.isLast,
-  });
+  final String text;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Column(
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: colorScheme.primary,
-                shape: BoxShape.circle,
+    final cs = theme.colorScheme;
+    return Padding(
+      key: const ValueKey('timeline-next-step'),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 28,
+            child: Icon(
+              Icons.more_horiz,
+              size: 20,
+              color: cs.onSurface.withValues(alpha: 0.45),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Next: $text',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: cs.onSurface.withValues(alpha: 0.6),
+                fontStyle: FontStyle.italic,
               ),
             ),
-            if (!isLast)
-              Container(
-                width: 2,
-                height: 34,
-                color: colorScheme.outline.withValues(alpha: 0.4),
-              ),
-          ],
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One step of the status timeline (newest first).
+class _TimelineItem extends StatelessWidget {
+  const _TimelineItem({required this.entry, required this.isLast});
+
+  final TimelineEntry entry;
+  final bool isLast;
+
+  static final _dateFormat = DateFormat('MMM d, yyyy • h:mm a');
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final (Color color, IconData icon) = switch (entry.state) {
+      TimelineState.stopped => (cs.error, Icons.close_rounded),
+      TimelineState.current => (cs.primary, Icons.radio_button_checked),
+      TimelineState.done => (Colors.green.shade600, Icons.check_rounded),
+    };
+    final emphasised = entry.state != TimelineState.done;
+    final when = entry.at != null
+        ? _dateFormat.format(entry.at!)
+        : 'Date not recorded';
+
+    return IntrinsicHeight(
+      key: ValueKey('timeline-${entry.key}'),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 28,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: emphasised ? color : color.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 16,
+                    color: emphasised ? Colors.white : color,
                   ),
                 ),
-                if (subtitle != null && subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.7),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      color: cs.outline.withValues(alpha: 0.3),
                     ),
                   ),
-                ],
               ],
             ),
           ),
-        ),
-      ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: 3, bottom: isLast ? 0 : 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.label,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: emphasised ? FontWeight.w700 : FontWeight.w600,
+                      color: entry.state == TimelineState.stopped
+                          ? cs.error
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    when,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  if (entry.note != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      entry.note!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurface.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
