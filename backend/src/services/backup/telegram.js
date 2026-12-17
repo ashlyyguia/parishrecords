@@ -16,6 +16,15 @@ async function sendDocument({ token, chatId, filename, buffer, caption, fetchImp
   if (buffer.length > TELEGRAM_MAX_BYTES) {
     throw new Error("Backup is larger than Telegram's 50 MB limit");
   }
+  // A bot token starts with the bot's own user ID ("<botId>:<secret>"). Bots
+  // cannot message themselves, so this chat ID is always a setup mistake.
+  const botId = String(token || '').split(':')[0];
+  if (botId && String(chatId).trim() === botId) {
+    throw new Error(
+      "TELEGRAM_CHAT_ID is set to the bot's own ID. Set it to your own chat ID "
+      + '(message the bot, then read "chat":{"id":…} from getUpdates).',
+    );
+  }
   const form = new FormData();
   form.append('chat_id', String(chatId));
   if (caption) form.append('caption', caption);

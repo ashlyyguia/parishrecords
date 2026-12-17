@@ -33,6 +33,13 @@ test('posts the file as multipart sendDocument', async () => {
   expect(Buffer.from(await file.arrayBuffer()).toString()).toBe('abc');
 });
 
+test('refuses a chat ID equal to the bot\'s own ID without calling Telegram', async () => {
+  const fetchImpl = okFetch();
+  await expect(sendDocument({ token: TOKEN, chatId: '123', filename: 'f', buffer: Buffer.from('x'), fetchImpl }))
+    .rejects.toThrow("TELEGRAM_CHAT_ID is set to the bot's own ID");
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
 test('throws Telegram\'s description when it refuses', async () => {
   const fetchImpl = jest.fn(async () => ({
     ok: false, status: 400, json: async () => ({ ok: false, description: 'Bad Request: chat not found' }),
