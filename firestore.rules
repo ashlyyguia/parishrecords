@@ -352,6 +352,13 @@
           (chapelCovers(resource.data.barangay) &&
            request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['chapel_status', 'chapel_note', 'chapel_verified_by', 'chapel_verified_at'])) ||
+          // Finance: the parishioner paid the certificate fee at the counter
+          // (Pending for Payment -> Payment Received). Nothing else changes.
+          (isFinance() &&
+           resource.data.status == 'pending_payment' &&
+           request.resource.data.status == 'paid' &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'paid_at', 'payment_received_by', 'updated_at'])) ||
           (
             // Owner can only cancel their own request, and only while pending
             resource.data.created_by_uid == request.auth.uid &&
@@ -484,6 +491,13 @@
            request.resource.data.user_id is string &&
            request.resource.data.resource_id is string &&
            get(/databases/$(db)/documents/donations/$(request.resource.data.resource_id)).data.parishioner_id == request.resource.data.user_id) ||
+          // Finance -> parishioner: payment received for their certificate
+          // request. Only the request's owner can be addressed.
+          (isFinance() &&
+           request.resource.data.type == 'request' &&
+           request.resource.data.user_id is string &&
+           request.resource.data.resource_id is string &&
+           get(/databases/$(db)/documents/requests/$(request.resource.data.resource_id)).data.created_by_uid == request.resource.data.user_id) ||
           (isSignedIn() &&
            request.resource.data.user_id == request.auth.uid &&
            request.resource.data.type == 'system') ||

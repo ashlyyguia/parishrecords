@@ -22,7 +22,11 @@ class RequestFilterBar extends StatelessWidget {
     ('all', 'All'),
     ('pending', 'Pending'),
     ('verified', 'Verified'),
-    ('approved', 'Approved'),
+    ('pending_payment', 'Pending for Payment'),
+    ('paid', 'Payment Received'),
+    ('printing', 'Printing'),
+    ('ready', 'Ready for Release'),
+    ('completed', 'Completed'),
     ('rejected', 'Rejected'),
   ];
 

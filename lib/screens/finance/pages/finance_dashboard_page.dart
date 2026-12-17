@@ -10,6 +10,7 @@ import '../../../providers/notification_provider.dart';
 import '../../../utils/donation_display.dart';
 import '../../../utils/firestore_date.dart';
 import '../widgets/finance_dashboard_design.dart';
+import '../../../utils/request_workflow.dart';
 
 class FinanceDashboardPage extends ConsumerStatefulWidget {
   const FinanceDashboardPage({super.key});
@@ -79,7 +80,12 @@ class _FinanceDashboardPageState extends ConsumerState<FinanceDashboardPage> {
                   const SizedBox(height: 20),
                   donationsAsync.when(
                     data: (allRows) {
-                      final periodRows = _periodRows(allRows);
+                      // Certificate fees still Pending for Payment are not
+                      // money in hand yet.
+                      final collectedRows = allRows
+                          .where((r) => !FeePaymentStatus.isAwaitingPayment(r))
+                          .toList();
+                      final periodRows = _periodRows(collectedRows);
                       final overview = overviewAsync.maybeWhen(
                         data: (m) => m,
                         orElse: () => const <String, dynamic>{},
@@ -89,7 +95,8 @@ class _FinanceDashboardPageState extends ConsumerState<FinanceDashboardPage> {
                       final donationCount = periodRows
                           .where((r) => !_isCertificate(r))
                           .length;
-                      final unreconciled = allRows.where(_needsReview).length;
+                      final unreconciled =
+                          collectedRows.where(_needsReview).length;
                       final certFees = allRows.where(_isCertificate).length;
 
                       final byMethod = _aggregateByMethod(

@@ -10,6 +10,7 @@ import '../../../widgets/app_empty_state.dart';
 import '../../../providers/ocr_jobs_provider.dart';
 import '../../../widgets/app_loading.dart';
 import '../../../widgets/manual_register_launcher.dart';
+import '../../../utils/request_workflow.dart';
 
 class StaffDashboardPage extends ConsumerWidget {
   const StaffDashboardPage({super.key});
@@ -376,7 +377,7 @@ class StaffDashboardPage extends ConsumerWidget {
             .where((r) => r['status'] == 'pending' || r['status'] == 'verified')
             .length;
         final approved = requests
-            .where((r) => r['status'] == 'approved')
+            .where((r) => RequestStatus.isApprovedOrLater(r['status']))
             .length;
 
         return ocrAsync.when(

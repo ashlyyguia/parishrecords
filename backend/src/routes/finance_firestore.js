@@ -53,8 +53,13 @@ router.get('/overview', async (req, res) => {
 
     const totalsByDay = new Map();
     let totalAmount = 0;
+    let collectedCount = 0;
     for (const doc of donationsSnap.docs) {
       const d = doc.data() || {};
+      // Certificate fees still waiting for the counter payment are not
+      // collected yet.
+      if (d.payment_status === 'pending_payment') continue;
+      collectedCount += 1;
       const createdAt = d.created_at && typeof d.created_at.toDate === 'function'
         ? d.created_at.toDate()
         : (d.created_at instanceof Date ? d.created_at : new Date(d.created_at || Date.now()));
@@ -102,14 +107,15 @@ router.get('/overview', async (req, res) => {
     const monthlyTotals = {
       month: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
       total_amount: totalAmount,
-      donations_count: donationsSnap.size,
+      donations_count: collectedCount,
     };
 
     return res.json({
       days,
-      recent_donations_count: donationsSnap.size,
+      recent_donations_count: collectedCount,
       outstanding_pledges: outstandingPledges,
-      quick_reconcile_alerts: unreconciledSnap.size,
+      quick_reconcile_alerts: unreconciledSnap.docs
+        .filter((doc) => (doc.data() || {}).payment_status !== 'pending_payment').length,
       sparkline,
       monthly_totals: monthlyTotals,
     });

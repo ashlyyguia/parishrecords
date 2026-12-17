@@ -210,13 +210,17 @@ class NotificationsRepository {
     required double amount,
     String? certificateType,
     String method = 'cash',
+    bool awaitingPayment = false,
   }) async {
     final cert = (certificateType ?? 'Certificate').trim();
     final methodLabel = method.toLowerCase() == 'cash' ? 'cash' : method;
     await notifyFinanceAudience(
-      title: 'Certificate fee recorded',
-      body:
-          '$payerName — ₱${amount.toStringAsFixed(2)} for $cert ($methodLabel)',
+      title: awaitingPayment
+          ? 'Certificate fee pending for payment'
+          : 'Certificate fee recorded',
+      body: awaitingPayment
+          ? '$payerName — ₱${amount.toStringAsFixed(2)} for $cert, to be paid at the parish office'
+          : '$payerName — ₱${amount.toStringAsFixed(2)} for $cert ($methodLabel)',
       type: 'certificate_fee',
       route: '/certificate-fees',
       resourceId: donationId,

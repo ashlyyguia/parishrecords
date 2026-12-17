@@ -16,6 +16,8 @@ import '../../../services/certificate_fee_repository.dart';
 import '../../../services/donations_repository.dart';
 import '../widgets/finance_module_design.dart';
 import '../../../services/report_pdf_service.dart';
+import '../../../utils/request_workflow.dart';
+import '../../finance/widgets/certificate_payment_widgets.dart';
 
 class AdminCertificateFeesPage extends ConsumerStatefulWidget {
   const AdminCertificateFeesPage({super.key});
@@ -39,7 +41,10 @@ class _AdminCertificateFeesPageState
     if (_feePdfBusy) return;
     setState(() => _feePdfBusy = true);
     try {
-      final total = rows.fold<double>(
+      final paid =
+          rows.where((r) => !FeePaymentStatus.isAwaitingPayment(r)).toList();
+      final awaiting = rows.length - paid.length;
+      final total = paid.fold<double>(
         0,
         (t, r) => t + ((r['amount'] as num?)?.toDouble() ?? 0),
       );
@@ -52,6 +57,7 @@ class _AdminCertificateFeesPageState
           'Certificate For',
           'Certificate',
           'Method',
+          'Status',
           'Amount',
         ],
         rows: [
@@ -62,28 +68,32 @@ class _AdminCertificateFeesPageState
               CertificateFeeRepository.certificateForLabel(r),
               _CertificateFeesDataTable.certificateLabel(r),
               formatPaymentMethod((r['method'] ?? 'cash').toString()),
+              FeePaymentStatus.label(r),
               ReportPdfService.peso((r['amount'] as num?) ?? 0),
             ],
         ],
         widths: const {
           0: pw.FixedColumnWidth(72),
           4: pw.FixedColumnWidth(58),
-          5: pw.FixedColumnWidth(78),
+          5: pw.FixedColumnWidth(80),
+          6: pw.FixedColumnWidth(72),
         },
-        right: const {5},
+        right: const {6},
         tiles: [
           [
             'Total collected',
             ReportPdfService.peso(total),
-            '${rows.length} payments',
+            '${paid.length} payments',
           ],
           [
             'Average fee',
-            ReportPdfService.peso(rows.isEmpty ? 0 : total / rows.length),
+            ReportPdfService.peso(paid.isEmpty ? 0 : total / paid.length),
           ],
+          if (awaiting > 0)
+            ['Pending for payment', '$awaiting', 'Not counted in the total'],
         ],
         breakdown: ReportPdfService.groupTotalTiles(
-          rows,
+          paid,
           labelOf: (r) =>
               _pdfTypeLabel(_CertificateFeesPanel.certificateTypeKey(r)),
           order: [
@@ -146,6 +156,11 @@ class _AdminCertificateFeesPageState
     );
   }
 
+  Future<void> _markPaid(Map<String, dynamic> fee) async {
+    final ok = await confirmCertificatePayment(context, fee);
+    if (ok && mounted) setState(() => _refreshKey++);
+  }
+
   Future<void> _recordCertificateFee() async {
     final result = await showFinanceFormSheet<Map<String, dynamic>>(
       context: context,
@@ -206,7 +221,9 @@ class _AdminCertificateFeesPageState
   Future<void> _generateCertificateReport() async {
     try {
       final all = await DonationsRepository().list(limit: 200);
-      final rows = _filterCertificateRows(all);
+      final rows = _filterCertificateRows(all)
+          .where((r) => !FeePaymentStatus.isAwaitingPayment(r))
+          .toList();
       if (rows.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -470,6 +487,7 @@ class _AdminCertificateFeesPageState
         onExportTable: _exportFeesPdf,
         onEdit: _editDonation,
         onDelete: _deleteDonation,
+        onMarkPaid: _markPaid,
       ),
     );
   }
@@ -490,6 +508,7 @@ class _CertificateFeesPanel extends StatelessWidget {
     required this.onExportTable,
     required this.onEdit,
     required this.onDelete,
+    required this.onMarkPaid,
   });
 
   static const _certificateTypes = [
@@ -523,6 +542,7 @@ class _CertificateFeesPanel extends StatelessWidget {
   final Future<void> Function(List<Map<String, dynamic>>) onExportTable;
   final Future<void> Function(Map<String, dynamic>) onEdit;
   final Future<void> Function(String) onDelete;
+  final Future<void> Function(Map<String, dynamic>) onMarkPaid;
 
   @override
   Widget build(BuildContext context) {
@@ -553,7 +573,12 @@ class _CertificateFeesPanel extends StatelessWidget {
           for (final t in _certificateTypes) t: 0,
         };
         var grandTotal = 0.0;
+        var awaitingCount = 0;
         for (final r in rows) {
+          if (FeePaymentStatus.isAwaitingPayment(r)) {
+            awaitingCount++;
+            continue;
+          }
           final amt = (r['amount'] as num?)?.toDouble() ?? 0;
           final key = certificateTypeKey(r);
           byType[key] = (byType[key] ?? 0) + amt;
@@ -580,7 +605,8 @@ class _CertificateFeesPanel extends StatelessWidget {
               _CertificateFeesAnalyticsGrid(
                 style: style,
                 total: grandTotal,
-                recordCount: rows.length,
+                recordCount: rows.length - awaitingCount,
+                awaitingCount: awaitingCount,
                 byType: byType,
               ),
             ],
@@ -621,6 +647,7 @@ class _CertificateFeesPanel extends StatelessWidget {
                 style: style,
                 onEdit: onEdit,
                 onDelete: onDelete,
+                onMarkPaid: onMarkPaid,
               ),
           ],
         );
@@ -744,12 +771,14 @@ class _CertificateFeesAnalyticsGrid extends StatelessWidget {
     required this.style,
     required this.total,
     required this.recordCount,
+    this.awaitingCount = 0,
     required this.byType,
   });
 
   final FinanceModuleStyle style;
   final double total;
   final int recordCount;
+  final int awaitingCount;
   final Map<String, double> byType;
 
   @override
@@ -817,7 +846,8 @@ class _CertificateFeesAnalyticsGrid extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '$recordCount record${recordCount == 1 ? '' : 's'} in view',
+                      '$recordCount paid record${recordCount == 1 ? '' : 's'} in view'
+                      '${awaitingCount > 0 ? ' · $awaitingCount pending for payment' : ''}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.onSurface.withValues(alpha: 0.55),
                         fontSize: 11,
@@ -938,12 +968,14 @@ class _CertificateFeesDataTable extends StatelessWidget {
     required this.style,
     required this.onEdit,
     required this.onDelete,
+    required this.onMarkPaid,
   });
 
   final List<Map<String, dynamic>> rows;
   final FinanceModuleStyle style;
   final Future<void> Function(Map<String, dynamic>) onEdit;
   final Future<void> Function(String) onDelete;
+  final Future<void> Function(Map<String, dynamic>) onMarkPaid;
 
   static String certificateLabel(Map<String, dynamic> d) {
     final key = _CertificateFeesPanel.certificateTypeKey(d);
@@ -1011,6 +1043,7 @@ class _CertificateFeesDataTable extends StatelessWidget {
                     DataColumn(label: Text('Payer')),
                     DataColumn(label: Text('Certificate For')),
                     DataColumn(label: Text('Certificate')),
+                    DataColumn(label: Text('Status')),
                     DataColumn(label: Text('Payment'), numeric: true),
                     DataColumn(label: Text('Actions')),
                   ],
@@ -1058,6 +1091,7 @@ class _CertificateFeesDataTable extends StatelessWidget {
                             color: typeColor,
                           ),
                         ),
+                        DataCell(CertificatePaymentStatusChip(fee: d)),
                         DataCell(
                           Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -1083,6 +1117,18 @@ class _CertificateFeesDataTable extends StatelessWidget {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (FeePaymentStatus.isAwaitingPayment(d))
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: () => onMarkPaid(d),
+                                    icon: const Icon(
+                                      Icons.payments_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text('Mark Paid'),
+                                  ),
+                                ),
                               IconButton(
                                 tooltip: 'Edit',
                                 icon: Icon(

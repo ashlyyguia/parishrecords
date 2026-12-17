@@ -32,8 +32,8 @@ void main() {
 
   testWidgets('tapping a status chip sets the status', (tester) async {
     final changes = await pump(tester, const RequestFilter(), TextEditingController());
-    await tester.tap(find.text('Approved'));
-    expect(changes.single.status, 'approved');
+    await tester.tap(find.text('Pending for Payment'));
+    expect(changes.single.status, 'pending_payment');
   });
 
   testWidgets('typing updates the query', (tester) async {

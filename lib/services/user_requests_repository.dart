@@ -31,14 +31,17 @@ class UserRequestsRepository {
   }
 
   /// Groups statuses for user filter chips (pending / processing / completed).
+  /// Tab on My Requests: `pending` (not yet checked), `completed` (the
+  /// transaction is finished or closed: released, rejected, cancelled), or
+  /// `processing` (everything in between, including Ready for Release,
+  /// which still has to be picked up).
   static String filterBucket(String status) {
     final s = status.trim().toLowerCase();
     if (s.isEmpty || s == 'pending' || s == 'submitted') return 'pending';
     if (s == 'completed' ||
         s == 'cancelled' ||
         s == 'canceled' ||
-        s == 'rejected' ||
-        s == 'ready') {
+        s == 'rejected') {
       return 'completed';
     }
     return 'processing';
@@ -54,6 +57,12 @@ class UserRequestsRepository {
         return 'Verified';
       case 'approved':
         return 'Approved';
+      case 'pending_payment':
+        return 'Pending for Payment';
+      case 'paid':
+        return 'Payment Received';
+      case 'printing':
+        return 'Printing';
       case 'processing':
       case 'in_progress':
         return 'Processing';
@@ -65,7 +74,7 @@ class UserRequestsRepository {
       case 'canceled':
         return 'Cancelled';
       case 'ready':
-        return 'Ready';
+        return 'Ready for Release';
       default:
         if (s.isEmpty) return 'Pending';
         return s[0].toUpperCase() + s.substring(1);

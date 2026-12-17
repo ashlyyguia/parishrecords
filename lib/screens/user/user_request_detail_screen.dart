@@ -52,7 +52,6 @@ class UserRequestDetailScreen extends ConsumerWidget {
           // Only a request the parish office hasn't acted on can be cancelled.
           final cancellable = UserRequestsRepository.canCancel(status);
 
-          final typeLabel = RequestsRepository.certificateTypeLabel(type);
           final personName = (row['certificate_for_name'] ??
                   row['requester_name'] ??
                   '')
@@ -60,11 +59,7 @@ class UserRequestDetailScreen extends ConsumerWidget {
           final submittedBy = (row['submitted_by_name'] ?? '').toString();
           final statusMessage =
               RequestsRepository.chapelStatusHint(row) ??
-              _statusGuidance(
-                status: status,
-                typeLabel: typeLabel,
-                requesterName: personName,
-              );
+              RequestsRepository.parishionerGuidance(row);
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -339,32 +334,14 @@ class _TimelineItem extends StatelessWidget {
   }
 }
 
-String? _statusGuidance({
-  required String status,
-  required String typeLabel,
-  required String requesterName,
-}) {
-  final s = status.trim().toLowerCase();
-  if (s == 'pending') {
-    return 'Your request is being checked against the parish register. You will be notified when it is verified, and again when it is approved or if the parish needs more information.';
-  }
-  if (s == 'verified' ||
-      s == 'approved' ||
-      s == 'rejected' ||
-      s == 'ready' ||
-      s == 'completed') {
-    return RequestsRepository.notificationForStatus(
-      status: s,
-      typeLabel: typeLabel,
-      requesterName: requesterName,
-    ).body;
-  }
-  return null;
-}
-
 Color _statusBannerColor(String status, ColorScheme colorScheme) {
   switch (status.trim().toLowerCase()) {
+    case 'pending_payment':
+      return Colors.amber.withValues(alpha: 0.16);
     case 'approved':
+    case 'paid':
+    case 'ready':
+    case 'completed':
       return Colors.green.withValues(alpha: 0.12);
     case 'rejected':
       return colorScheme.errorContainer.withValues(alpha: 0.5);
@@ -375,7 +352,12 @@ Color _statusBannerColor(String status, ColorScheme colorScheme) {
 
 Color _statusBannerIconColor(String status, ColorScheme colorScheme) {
   switch (status.trim().toLowerCase()) {
+    case 'pending_payment':
+      return Colors.amber.shade800;
     case 'approved':
+    case 'paid':
+    case 'ready':
+    case 'completed':
       return Colors.green.shade700;
     case 'rejected':
       return colorScheme.error;
@@ -404,6 +386,10 @@ class _ClosedRequestFooter extends StatelessWidget {
       'verified' =>
         'The parish office has verified this request and it is awaiting '
             'approval, so it can no longer be cancelled.',
+      'pending_payment' =>
+        'This request is approved and waiting for your payment at the parish '
+            'office, so it can no longer be cancelled.',
+      'completed' => 'Your certificate was released. This request is completed.',
       _ =>
         'The parish office has already processed this request, so it can no '
             'longer be cancelled.',

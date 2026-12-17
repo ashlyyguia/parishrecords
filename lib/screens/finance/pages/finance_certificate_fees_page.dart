@@ -14,6 +14,8 @@ import '../../../widgets/app_loading.dart';
 import '../../admin/widgets/finance_module_design.dart'
     hide formatPaymentMethod;
 import '../widgets/finance_records_layout.dart';
+import '../widgets/certificate_payment_widgets.dart';
+import '../../../utils/request_workflow.dart';
 import '../../../services/certificate_fee_repository.dart';
 import '../../../services/donations_repository.dart';
 import '../../admin/pages/admin_certificate_fees_page.dart'
@@ -91,7 +93,9 @@ class _FinanceCertificateFeesPageState
     setState(() => _exportBusy = true);
     try {
       final filtered = _filterRows(rows);
-      final grandTotal = filtered.fold<double>(0, (t, r) => t + ((r['amount'] as num?)?.toDouble() ?? 0));
+      final collected = filtered.where((r) => !FeePaymentStatus.isAwaitingPayment(r)).toList();
+      final grandTotal = collected.fold<double>(0, (t, r) => t + ((r['amount'] as num?)?.toDouble() ?? 0));
+      final awaiting = filtered.length - collected.length;
       final bytesNew = await ReportPdfService.tableReport(
         title: 'Certificate Payments Report',
         period: [
@@ -99,7 +103,7 @@ class _FinanceCertificateFeesPageState
           if (_filterType != 'All')
             'Certificate: ${CertificateFeeRepository.getDisplayName(_filterType)}',
         ].join(' · '),
-        headers: const ['Date', 'Payer', 'Certificate For', 'Certificate', 'Method', 'Amount'],
+        headers: const ['Date', 'Payer', 'Certificate For', 'Certificate', 'Method', 'Status', 'Amount'],
         rows: [
           for (final r in filtered)
             [
@@ -108,15 +112,18 @@ class _FinanceCertificateFeesPageState
               CertificateFeeRepository.certificateForLabel(r),
               (r['certificate_type'] ?? '—').toString(),
               formatPaymentMethod((r['method'] ?? 'cash').toString()),
+              FeePaymentStatus.label(r),
               r['amount_pending'] == true ? 'Pending' : ReportPdfService.peso((r['amount'] as num?) ?? 0),
             ],
         ],
-        right: const {5},
+        right: const {6},
         tiles: [
-          ['Total collected', ReportPdfService.peso(grandTotal), '${filtered.length} records'],
+          ['Total collected', ReportPdfService.peso(grandTotal), '${collected.length} paid'],
+          if (awaiting > 0)
+            ['Pending for payment', '$awaiting', 'Not counted in the total'],
         ],
         breakdown: _filterType == 'All'
-            ? ReportPdfService.groupTotalTiles(filtered, labelOf: _certTypeLabel, order: [for (final t in _certificateTypes) _typeTileLabel(t)])
+            ? ReportPdfService.groupTotalTiles(collected, labelOf: _certTypeLabel, order: [for (final t in _certificateTypes) _typeTileLabel(t)])
             : const [],
         breakdownLabel: 'Total per certificate type',
         totalLine: 'Grand total: ${ReportPdfService.peso(grandTotal)}',
@@ -154,6 +161,16 @@ class _FinanceCertificateFeesPageState
   }
 
   // ── Record a certificate fee (same form as Admin → Certificate Fees) ──
+  Future<void> _markPaid(Map<String, dynamic> fee) async {
+    setState(() => _actionBusy = true);
+    try {
+      final ok = await confirmCertificatePayment(context, fee);
+      if (ok) ref.invalidate(donationsListProvider(200));
+    } finally {
+      if (mounted) setState(() => _actionBusy = false);
+    }
+  }
+
   Future<void> _recordCertificateFee() async {
     final result = await showFinanceFormSheet<Map<String, dynamic>>(
       context: context,
@@ -487,7 +504,12 @@ class _FinanceCertificateFeesPageState
         }
 
         double total = 0;
+        var awaiting = 0;
         for (final r in filtered) {
+          if (FeePaymentStatus.isAwaitingPayment(r)) {
+            awaiting++;
+            continue;
+          }
           total += (r['amount'] as num?)?.toDouble() ?? 0;
         }
 
@@ -495,10 +517,16 @@ class _FinanceCertificateFeesPageState
           exportBtn: exportBtn,
           summaryChips: [
             FinanceSummaryChip(
-              label: 'Total',
+              label: 'Collected',
               value: '₱${total.toStringAsFixed(2)}',
               color: _style.accent,
             ),
+            if (awaiting > 0)
+              FinanceSummaryChip(
+                label: 'Pending for payment',
+                value: '$awaiting',
+                color: Colors.orange.shade800,
+              ),
           ],
           recordCount: filtered.length,
           body: FinanceRecordsTableCard(
@@ -522,6 +550,7 @@ class _FinanceCertificateFeesPageState
                           DataColumn(label: Text('Certificate For')),
                           DataColumn(label: Text('Certificate')),
                           DataColumn(label: Text('Method')),
+                          DataColumn(label: Text('Status')),
                           DataColumn(
                             label: Text('Amount (₱)'),
                             numeric: true,
@@ -581,12 +610,15 @@ class _FinanceCertificateFeesPageState
                                   ),
                                 ),
                               ),
+                              DataCell(CertificatePaymentStatusChip(fee: r)),
                               DataCell(
                                 Text(
                                   amount,
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
-                                    color: _style.accent,
+                                    color: FeePaymentStatus.isAwaitingPayment(r)
+                                        ? Colors.grey.shade600
+                                        : _style.accent,
                                   ),
                                 ),
                               ),
@@ -594,6 +626,20 @@ class _FinanceCertificateFeesPageState
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    if (FeePaymentStatus.isAwaitingPayment(r))
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 4),
+                                        child: FilledButton.tonalIcon(
+                                          onPressed: _actionBusy
+                                              ? null
+                                              : () => _markPaid(r),
+                                          icon: const Icon(
+                                            Icons.payments_outlined,
+                                            size: 18,
+                                          ),
+                                          label: const Text('Mark Paid'),
+                                        ),
+                                      ),
                                     IconButton(
                                       icon: const Icon(Icons.edit_outlined,
                                           size: 20),

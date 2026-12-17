@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/finance_providers.dart';
 import '../../../widgets/page_header.dart';
+import '../../../utils/request_workflow.dart';
 
 class FinanceReconcilePage extends ConsumerStatefulWidget {
   const FinanceReconcilePage({super.key});
@@ -69,7 +70,8 @@ class _FinanceReconcilePageState extends ConsumerState<FinanceReconcilePage> {
           .read(donationsRepositoryProvider)
           .list(limit: 500);
       final unreconciled = donations
-          .where((d) => d['reconciled'] != true)
+          .where((d) =>
+              d['reconciled'] != true && !FeePaymentStatus.isAwaitingPayment(d))
           .toList();
 
       final matches = <Map<String, dynamic>>[];

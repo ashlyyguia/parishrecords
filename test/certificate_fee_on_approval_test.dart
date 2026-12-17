@@ -33,6 +33,7 @@ void main() {
           'request_type': 'baptism',
           'submitted_by_name': 'Juan Dela Cruz',
           'certificate_for_name': 'Maria Dela Cruz',
+          'created_by_uid': 'parishioner1',
         },
         fees: fees,
         recordedByUid: 'staff1',
@@ -50,6 +51,10 @@ void main() {
       expect(entry['reconciled'], isFalse);
       expect(entry['anonymous'], isFalse);
       expect(entry['online'], isFalse);
+      expect(entry['payment_status'], 'pending_payment');
+      expect(FeePaymentStatus.isAwaitingPayment(entry), isTrue);
+      expect(entry['requester_uid'], 'parishioner1');
+      expect(entry['request_type'], 'baptism');
     });
 
     test('falls back to the requester name when no submitter is stored', () {

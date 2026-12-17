@@ -14,6 +14,7 @@ import '../../../widgets/verify_request_dialog.dart';
 import '../../../services/audit_service.dart';
 import '../../../widgets/page_header.dart';
 import '../../../utils/when_label.dart';
+import '../../../widgets/request_workflow_actions.dart';
 
 class StaffRequestsInboxPage extends ConsumerStatefulWidget {
   const StaffRequestsInboxPage({super.key});
@@ -130,7 +131,7 @@ class _StaffRequestsInboxPageState
 
     if (!mounted) return;
     final snackMessage = status == 'approved'
-        ? 'Approved. User notified: certificate ready for pickup in ~5 minutes.'
+        ? 'Approved. The parishioner was notified that it is ready for payment; Finance will see it as Pending for Payment.'
         : status == 'rejected'
             ? 'Request rejected. The parishioner was notified with your message.'
             : 'Request updated: ${status.toUpperCase()}';
@@ -443,6 +444,10 @@ class _StaffRequestsInboxPageState
                   onReject: status == 'pending' || status == 'verified'
                       ? () => _setStatus(r, 'rejected')
                       : null,
+                  onStep: (next) async {
+                    final changed = await runRequestStep(context, r, next);
+                    if (changed) _reload();
+                  },
                   colorScheme: colorScheme,
                   theme: theme,
                 ),
@@ -473,6 +478,7 @@ class _RequestCard extends StatelessWidget {
   final VoidCallback? onVerify;
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
+  final Future<void> Function(String nextStatus) onStep;
   final ColorScheme colorScheme;
   final ThemeData theme;
 
@@ -487,14 +493,17 @@ class _RequestCard extends StatelessWidget {
     this.onVerify,
     this.onApprove,
     this.onReject,
+    required this.onStep,
     required this.colorScheme,
     required this.theme,
   });
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = _getStatusColor(status);
-    final statusIcon = _getStatusIcon(status);
+    final statusColor = requestStatusColor(status);
+    final statusIcon = requestStatusIcon(status);
+    final stepButton = requestNextStepButton(request: request, onStep: onStep);
+    final waitingNote = requestWaitingNote(request);
 
     return Card(
       elevation: 0,
@@ -553,12 +562,16 @@ class _RequestCard extends StatelessWidget {
                           ),
                         ],
                         const SizedBox(height: 2),
-                        Text(
-                          status.toUpperCase(),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurface.withValues(alpha: 0.6),
+                        if (waitingNote != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            waitingNote,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: statusColor,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
+                        ],
                         if (RequestsRepository.needsRecordCheck(request)) ...[
                           const SizedBox(height: 6),
                           RequestRecordCheckBadge(request: request),
@@ -581,7 +594,7 @@ class _RequestCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      status.toUpperCase(),
+                      requestStatusText(status).toUpperCase(),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: statusColor,
                         fontWeight: FontWeight.w600,
@@ -611,6 +624,12 @@ class _RequestCard extends StatelessWidget {
                     ),
                   ],
                 ),
+              ],
+              if (stepButton != null) ...[
+                const SizedBox(height: 16),
+                const Divider(),
+                const SizedBox(height: 12),
+                SizedBox(width: double.infinity, child: stepButton),
               ],
               if (onVerify != null || onApprove != null || onReject != null) ...[
                 const SizedBox(height: 16),
@@ -677,35 +696,5 @@ class _RequestCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  Color _getStatusColor(String status) {
-    switch (status) {
-      case 'pending':
-        return Colors.orange;
-      case 'verified':
-        return Colors.blue;
-      case 'approved':
-        return Colors.green;
-      case 'rejected':
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  IconData _getStatusIcon(String status) {
-    switch (status) {
-      case 'pending':
-        return Icons.pending_outlined;
-      case 'verified':
-        return Icons.verified_outlined;
-      case 'approved':
-        return Icons.check_circle_outline;
-      case 'rejected':
-        return Icons.cancel_outlined;
-      default:
-        return Icons.help_outline;
-    }
   }
 }

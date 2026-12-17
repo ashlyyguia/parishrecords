@@ -8,6 +8,8 @@ import '../../utils/record_date_filter.dart';
 import '../../widgets/app_empty_state.dart';
 import '../../widgets/app_loading.dart';
 import '../../widgets/record_date_range_filters.dart';
+import '../../utils/request_workflow.dart';
+import '../../services/user_requests_repository.dart';
 
 class CertificateRequestsListScreen extends ConsumerStatefulWidget {
   const CertificateRequestsListScreen({super.key});
@@ -60,7 +62,13 @@ class _CertificateRequestsListScreenState
   Color _statusColor(String status) {
     switch (status.toLowerCase()) {
       case 'approved':
+      case 'paid':
+      case 'printing':
+      case 'ready':
+      case 'completed':
         return Colors.green;
+      case 'pending_payment':
+        return Colors.amber.shade800;
       case 'rejected':
         return Colors.red;
       case 'pending':
@@ -137,6 +145,9 @@ class _CertificateRequestsListScreenState
                 if (f == 'completed') {
                   // Completed = anything that is not pending
                   return status != 'pending';
+                }
+                if (f == 'approved') {
+                  return RequestStatus.isApprovedOrLater(status);
                 }
                 return status == f;
               }).toList();
@@ -450,7 +461,7 @@ class _CertificateRequestsListScreenState
                                           ),
                                         ),
                                         child: Text(
-                                          status.toUpperCase(),
+                                          UserRequestsRepository.statusLabel(status).toUpperCase(),
                                           style: theme.textTheme.labelSmall
                                               ?.copyWith(
                                                 color: statusColor,
@@ -581,7 +592,7 @@ class _CertificateRequestsListScreenState
     for (final r in allRows) {
       final status = (r['status']?.toString().toLowerCase() ?? 'pending')
           .trim();
-      if (status == 'approved') {
+      if (RequestStatus.isApprovedOrLater(status)) {
         approved++;
       } else if (status == 'rejected') {
         rejected++;

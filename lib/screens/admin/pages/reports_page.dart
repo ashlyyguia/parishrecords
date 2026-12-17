@@ -10,6 +10,7 @@ import '../../../services/report_pdf_service.dart';
 import '../../../utils/donation_display.dart';
 import '../../../utils/firestore_date.dart';
 import '../../../widgets/page_header.dart';
+import '../../../utils/request_workflow.dart';
 
 /// Period options for the Financial Overview report.
 enum _FinancePeriod { last30, last90, thisYear }
@@ -81,7 +82,7 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
         final all = await DonationsRepository().list(limit: 5000);
         final inPeriod = all.where((d) {
           final dt = parseFirestoreDate(d['created_at']);
-          return dt != null && !dt.isBefore(from) && !dt.isAfter(now) && d['amount_pending'] != true;
+          return dt != null && !dt.isBefore(from) && !dt.isAfter(now) && d['amount_pending'] != true && !FeePaymentStatus.isAwaitingPayment(d);
         }).toList();
         final name = 'financial_overview_${_stamp()}';
         if (format == 'pdf') {

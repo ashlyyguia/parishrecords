@@ -8,6 +8,7 @@ import '../../../widgets/request_filter_bar.dart';
 import '../../../widgets/request_record_check.dart';
 import '../../../widgets/reject_request_dialog.dart';
 import '../../../widgets/verify_request_dialog.dart';
+import '../../../widgets/request_workflow_actions.dart';
 import '../../../services/audit_service.dart';
 import '../../../utils/when_label.dart';
 import '../admin_design_system.dart';
@@ -125,7 +126,7 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
       await _repo.updateStatus(requestId, status: newStatus, note: note);
       if (!mounted) return;
       final snackMessage = newStatus == 'approved'
-          ? 'Request approved. The parishioner was notified they can receive their certificate in about 5 minutes.'
+          ? 'Request approved. The parishioner was notified that it is ready for payment; Finance will see it as Pending for Payment.'
           : newStatus == 'rejected'
           ? 'Request rejected. The parishioner was notified.'
           : 'Request marked as $newStatus';
@@ -192,43 +193,6 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
     _searchCtrl.dispose();
     _pager.dispose();
     super.dispose();
-  }
-
-  Color _getStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'approved':
-      case 'completed':
-        return Colors.green;
-      case 'rejected':
-      case 'cancelled':
-        return Colors.red;
-      case 'pending':
-      case 'in_progress':
-        return Colors.orange;
-      case 'verified':
-        return Colors.blue;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  IconData _getStatusIcon(String status) {
-    switch (status.toLowerCase()) {
-      case 'approved':
-      case 'completed':
-        return Icons.check_circle;
-      case 'rejected':
-      case 'cancelled':
-        return Icons.cancel;
-      case 'pending':
-        return Icons.pending;
-      case 'verified':
-        return Icons.verified;
-      case 'in_progress':
-        return Icons.sync;
-      default:
-        return Icons.help;
-    }
   }
 
   @override
@@ -439,8 +403,17 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
     final recordId = request['record_id']?.toString();
     final parishId = request['parish_id']?.toString();
 
-    final statusColor = _getStatusColor(status);
-    final statusIcon = _getStatusIcon(status);
+    final statusColor = requestStatusColor(status);
+    final statusIcon = requestStatusIcon(status);
+    final waitingNote = requestWaitingNote(request);
+    final stepButton = requestNextStepButton(
+      request: request,
+      compact: true,
+      onStep: (next) async {
+        final changed = await runRequestStep(context, request, next);
+        if (changed) _loadRequests();
+      },
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -478,7 +451,7 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Text(
-                status.toUpperCase(),
+                requestStatusText(status).toUpperCase(),
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
@@ -516,6 +489,18 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
                 style: TextStyle(
                   color: colorScheme.onSurfaceVariant,
                   fontSize: 13,
+                ),
+              ),
+            if (waitingNote != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  waitingNote,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
                 ),
               ),
             if (recordId != null)
@@ -561,6 +546,7 @@ class _AdminRequestsCenterPageState extends State<AdminRequestsCenterPage> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              ?stepButton,
               if (status.toLowerCase() == 'pending')
                 IconButton(
                   key: const ValueKey('request-verify'),

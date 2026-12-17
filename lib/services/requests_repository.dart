@@ -5,11 +5,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:rxdart/rxdart.dart';
 
 import '../utils/date_bounds.dart';
+import '../utils/request_workflow.dart';
 import '../utils/verification.dart';
 import 'certificate_fee_repository.dart';
 import 'notifications_repository.dart';
 
 export '../utils/date_bounds.dart' show requestDateBounds;
+export '../utils/request_workflow.dart';
 
 /// One page of admin/staff requests from [RequestsRepository.listPage].
 class RequestsPage {
@@ -482,19 +484,50 @@ class RequestsRepository {
     required String typeLabel,
     String requesterName = '',
     String note = '',
+    double? amount,
   }) {
     final name = requesterName.trim();
     final message = note.trim();
     final greeting = name.isNotEmpty ? 'Hi $name, ' : '';
 
+    final fee = (amount != null && amount > 0)
+        ? '₱${amount == amount.roundToDouble() ? amount.toStringAsFixed(0) : amount.toStringAsFixed(2)} '
+        : '';
+
     switch (status.trim().toLowerCase()) {
+      case 'pending_payment':
+        return (
+          title: 'Ready for payment',
+          body:
+              '${greeting}your $typeLabel certificate request has been approved '
+              'and is ready for payment. Please pay the ${fee}certificate fee '
+              'at the parish office. We will prepare your certificate once '
+              'payment is received.',
+        );
+      case 'paid':
+        return (
+          title: 'Payment received',
+          body: fee.isNotEmpty
+              ? '${greeting}we received your ${fee}payment for your $typeLabel '
+                    'certificate. Your certificate is now being prepared for '
+                    'printing.'
+              : '${greeting}your $typeLabel certificate request has been '
+                    'approved. Your certificate is now being prepared for '
+                    'printing.',
+        );
+      case 'printing':
+        return (
+          title: 'Certificate being printed',
+          body:
+              '${greeting}your $typeLabel certificate is being printed. We will '
+              'notify you when it is ready for release.',
+        );
       case 'approved':
         return (
           title: 'Certificate request approved',
           body:
               '${greeting}your $typeLabel certificate request has been approved. '
-              'In about 5 minutes you may come to the parish office to receive '
-              'your certificate, or open My Requests in the app for details.',
+              'Open My Requests in the app for details.',
         );
       case 'verified':
         return (
@@ -512,13 +545,19 @@ class RequestsRepository {
               '${message.isNotEmpty ? 'Message from the parish office: "$message". ' : ''}'
               'Please contact the parish office for assistance.',
         );
-      case 'completed':
       case 'ready':
         return (
-          title: 'Your certificate is ready',
+          title: 'Your certificate is ready for release',
           body:
               '${greeting}your $typeLabel certificate is ready for pickup. '
               'Please visit the parish office during office hours.',
+        );
+      case 'completed':
+        return (
+          title: 'Certificate released',
+          body:
+              '${greeting}your $typeLabel certificate has been released. '
+              'Your request is now completed. Thank you!',
         );
       default:
         return (
@@ -537,6 +576,7 @@ class RequestsRepository {
     required String certificateForName,
     String? submittedByName,
     String note = '',
+    double? amount,
   }) async {
     final typeLabel = certificateTypeLabel(requestType);
     final greetName = (submittedByName != null && submittedByName.isNotEmpty)
@@ -547,6 +587,7 @@ class RequestsRepository {
       typeLabel: typeLabel,
       requesterName: greetName,
       note: note,
+      amount: amount,
     );
     try {
       await _notifications.createSystemNotification(
@@ -560,6 +601,11 @@ class RequestsRepository {
     } catch (_) {}
   }
 
+  /// Staff/admin status change. Approval (`approved`) needs a verified
+  /// request and lands on `pending_payment` (the fee goes to Finance as
+  /// Pending for Payment), or straight on `paid` when the certificate type
+  /// has no fee. After payment, staff move it through printing → ready →
+  /// completed ([RequestStatus.canStaffMove]).
   Future<void> updateStatus(
     String requestId, {
     required String status,
@@ -578,14 +624,57 @@ class RequestsRepository {
       onTimeout: () => throw TimeoutException('Load request timed out'),
     );
     final beforeData = before.data() ?? {};
-    final previousStatus =
-        (beforeData['status'] ?? 'pending').toString().trim().toLowerCase();
-    final newStatus = status.trim().toLowerCase();
+    final previousStatus = RequestStatus.normalize(beforeData['status']);
+    var newStatus = RequestStatus.normalize(status);
     final ownerUid = (beforeData['created_by_uid'] ?? '').toString();
-    if (newStatus == 'approved' && previousStatus != 'verified') {
+    final approving = newStatus == RequestStatus.approved;
+    if (approving && previousStatus != RequestStatus.verified) {
       throw Exception(
         'Verify the request against the parish register before approving it.',
       );
+    }
+    const workflowSteps = {
+      RequestStatus.printing,
+      RequestStatus.ready,
+      RequestStatus.completed,
+    };
+    if (workflowSteps.contains(newStatus) &&
+        !RequestStatus.canStaffMove(previousStatus, newStatus)) {
+      throw Exception(_blockedStepMessage(previousStatus, newStatus));
+    }
+    if (newStatus == RequestStatus.paid ||
+        newStatus == RequestStatus.pendingPayment) {
+      throw Exception('Payment is recorded by Finance on Certificate Fees.');
+    }
+
+    // Approval puts the certificate fee in Finance (Certificate Fees) as
+    // Pending for Payment, written together with the status so neither can
+    // land without the other. `fee_donation_id` on the request stops a
+    // second entry if the request is ever approved again.
+    Map<String, dynamic>? feeEntry;
+    DocumentReference<Map<String, dynamic>>? feeRef;
+    double? feeAmount;
+    if (approving) {
+      final existingFee = (beforeData['fee_donation_id'] ?? '').toString();
+      if (existingFee.isEmpty) {
+        final fees = await CertificateFeeRepository().getFees();
+        feeEntry = certificateFeeEntry(
+          requestId: requestId,
+          request: beforeData,
+          fees: fees,
+          recordedByUid: _requireUid(),
+        );
+      }
+      if (feeEntry != null) {
+        feeRef = _db.collection('donations').doc();
+        feeAmount = (feeEntry['amount'] as num).toDouble();
+        newStatus = RequestStatus.pendingPayment;
+      } else if (existingFee.isNotEmpty) {
+        newStatus = RequestStatus.pendingPayment;
+      } else {
+        // No fee for this certificate type: nothing to pay.
+        newStatus = RequestStatus.paid;
+      }
     }
 
     final patch = <String, dynamic>{
@@ -593,7 +682,18 @@ class RequestsRepository {
       'processed_at': FieldValue.serverTimestamp(),
       'processed_by': _requireUid(),
       'updated_at': FieldValue.serverTimestamp(),
+      if (approving) 'approved_at': FieldValue.serverTimestamp(),
+      if (newStatus == RequestStatus.printing)
+        'printed_at': FieldValue.serverTimestamp(),
+      if (newStatus == RequestStatus.ready)
+        'ready_at': FieldValue.serverTimestamp(),
+      if (newStatus == RequestStatus.completed)
+        'released_at': FieldValue.serverTimestamp(),
     };
+    if (feeRef != null) {
+      patch['fee_donation_id'] = feeRef.id;
+      patch['fee_amount'] = feeAmount;
+    }
     if (parishId != null) {
       patch['parish_id'] = parishId;
     }
@@ -605,35 +705,13 @@ class RequestsRepository {
       patch['status_note'] = FieldValue.delete();
     }
 
-    final shouldNotify =
-        ownerUid.isNotEmpty && newStatus != previousStatus;
+    final shouldNotify = ownerUid.isNotEmpty &&
+        newStatus != previousStatus &&
+        notifiesParishioner(newStatus);
     if (shouldNotify) {
       patch['notification_sent'] = true;
     } else if (notificationSent != null) {
       patch['notification_sent'] = notificationSent;
-    }
-
-    // Approval puts the certificate fee in Finance (Certificate Fees) as a
-    // pending entry, written together with the status so neither can land
-    // without the other. `fee_donation_id` on the request stops a second
-    // entry if the request is ever approved again.
-    Map<String, dynamic>? feeEntry;
-    DocumentReference<Map<String, dynamic>>? feeRef;
-    final alreadyRecorded =
-        (beforeData['fee_donation_id'] ?? '').toString().isNotEmpty;
-    if (newStatus == 'approved' && !alreadyRecorded) {
-      final fees = await CertificateFeeRepository().getFees();
-      feeEntry = certificateFeeEntry(
-        requestId: requestId,
-        request: beforeData,
-        fees: fees,
-        recordedByUid: _requireUid(),
-      );
-      if (feeEntry != null) {
-        feeRef = _db.collection('donations').doc();
-        patch['fee_donation_id'] = feeRef.id;
-        patch['fee_amount'] = feeEntry['amount'];
-      }
     }
 
     final batch = _db.batch();
@@ -649,8 +727,9 @@ class RequestsRepository {
         await _notifications.notifyFinanceOnCertificateFee(
           donationId: feeRef.id,
           payerName: (feeEntry!['donor_name'] ?? 'Requester').toString(),
-          amount: (feeEntry['amount'] as num).toDouble(),
+          amount: feeAmount!,
           certificateType: feeEntry['certificate_type']?.toString(),
+          awaitingPayment: true,
         );
       } catch (_) {}
     }
@@ -665,8 +744,138 @@ class RequestsRepository {
         certificateForName: personOnCertificate(beforeData),
         submittedByName: submitted.isNotEmpty ? submitted : null,
         note: cleanNote,
+        amount: feeAmount ?? (beforeData['fee_amount'] as num?)?.toDouble(),
       );
     }
+  }
+
+  /// Guidance shown to the parishioner on My Requests for the request's
+  /// current status, or null when there is nothing to add.
+  static String? parishionerGuidance(Map<String, dynamic> request) {
+    final s = RequestStatus.normalize(request['status']);
+    if (s == RequestStatus.pending) {
+      return 'Your request is being checked against the parish register. '
+          'You will be notified when it is verified, and again when it is '
+          'approved or if the parish needs more information.';
+    }
+    const explained = {
+      RequestStatus.verified,
+      RequestStatus.approved,
+      RequestStatus.pendingPayment,
+      RequestStatus.paid,
+      RequestStatus.printing,
+      RequestStatus.ready,
+      RequestStatus.completed,
+      RequestStatus.rejected,
+    };
+    if (!explained.contains(s)) return null;
+    final submitted = submittedByName(request);
+    return notificationForStatus(
+      status: s,
+      typeLabel: certificateTypeLabel(
+        (request['request_type'] ?? 'certificate').toString(),
+      ),
+      requesterName: submitted.isNotEmpty
+          ? submitted
+          : (request['requester_name'] ?? '').toString(),
+      amount: (request['fee_amount'] as num?)?.toDouble(),
+    ).body;
+  }
+
+  /// Statuses the parishioner hears about. Printing is an office step.
+  static bool notifiesParishioner(String status) =>
+      RequestStatus.normalize(status) != RequestStatus.printing;
+
+  static String _blockedStepMessage(String from, String to) {
+    switch (from) {
+      case RequestStatus.pendingPayment:
+        return 'This request is still waiting for payment. Finance marks it '
+            'as Payment Received on Certificate Fees.';
+      case RequestStatus.pending:
+      case RequestStatus.verified:
+        return 'Approve the request first.';
+      default:
+        final label = to == RequestStatus.printing
+            ? 'printed'
+            : to == RequestStatus.ready
+            ? 'marked ready for release'
+            : 'marked released';
+        return 'This request can\'t be $label from its current status.';
+    }
+  }
+
+  /// Finance: the parishioner paid this certificate fee at the counter.
+  /// Marks the fee Payment Received (from now on it counts as collected,
+  /// dated today), moves the request to `paid` (ready for printing), and
+  /// notifies the parishioner.
+  Future<void> recordCertificatePayment(
+    String donationId, {
+    String method = 'cash',
+  }) async {
+    final uid = _requireUid();
+    final feeRef = _db.collection('donations').doc(donationId);
+    final feeSnap = await feeRef.get().timeout(
+      _timeout,
+      onTimeout: () => throw TimeoutException('Load fee timed out'),
+    );
+    final fee = feeSnap.data();
+    if (fee == null) throw Exception('Certificate fee not found.');
+    if (!FeePaymentStatus.isAwaitingPayment(fee)) {
+      throw Exception('This fee is already marked as Payment Received.');
+    }
+
+    final batch = _db.batch();
+    batch.update(feeRef, paymentReceivedPatch(fee, method: method, byUid: uid));
+    final requestId = (fee['request_id'] ?? '').toString();
+    if (requestId.isNotEmpty) {
+      batch.update(_db.collection('requests').doc(requestId), {
+        'status': RequestStatus.paid,
+        'paid_at': FieldValue.serverTimestamp(),
+        'payment_received_by': uid,
+        'updated_at': FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit().timeout(
+      _timeout,
+      onTimeout: () => throw TimeoutException('Record payment timed out'),
+    );
+
+    final ownerUid = (fee['requester_uid'] ?? '').toString();
+    if (requestId.isNotEmpty && ownerUid.isNotEmpty) {
+      final payer = (fee['donor_name'] ?? '').toString().trim();
+      await _notifyRequestStatusChange(
+        userId: ownerUid,
+        requestId: requestId,
+        status: RequestStatus.paid,
+        requestType: (fee['request_type'] ?? fee['certificate_type'] ?? '')
+            .toString(),
+        certificateForName: (fee['certificate_for_name'] ?? '').toString(),
+        submittedByName: payer.isNotEmpty ? payer : null,
+        amount: (fee['amount'] as num?)?.toDouble(),
+      );
+    }
+  }
+
+  /// Fields written to a certificate fee when Finance receives the payment.
+  /// `created_at` becomes the payment time so date filters and reports put
+  /// the fee on the day it was collected; the approval time is kept in
+  /// `approved_at`.
+  static Map<String, dynamic> paymentReceivedPatch(
+    Map<String, dynamic> fee, {
+    required String method,
+    required String byUid,
+  }) {
+    final cleanMethod = method.trim().isEmpty ? 'cash' : method.trim();
+    return {
+      FeePaymentStatus.field: FeePaymentStatus.paid,
+      'method': cleanMethod,
+      'paid_at': FieldValue.serverTimestamp(),
+      'payment_received_by': byUid,
+      if (fee['approved_at'] == null && fee['created_at'] != null)
+        'approved_at': fee['created_at'],
+      'created_at': FieldValue.serverTimestamp(),
+      'updated_at': FieldValue.serverTimestamp(),
+    };
   }
 
   /// Key in `settings/certificate_fees` for a request type, or null when
@@ -692,9 +901,9 @@ class RequestsRepository {
   }
 
   /// The `donations` entry Finance sees for an approved request's fee, or
-  /// null when the certificate type has no fee set. It starts unreconciled
-  /// (not yet confirmed as paid) and keeps the request id so it can be
-  /// traced back.
+  /// null when the certificate type has no fee set. It starts Pending for
+  /// Payment (not counted as collected until Finance marks it received) and
+  /// keeps the request id and requester so it can be traced back.
   static Map<String, dynamic>? certificateFeeEntry({
     required String requestId,
     required Map<String, dynamic> request,
@@ -723,7 +932,11 @@ class RequestsRepository {
       'online': false,
       'source': 'certificate_request',
       'request_id': requestId,
+      'request_type': (request['request_type'] ?? '').toString(),
+      'requester_uid': (request['created_by_uid'] ?? '').toString(),
+      FeePaymentStatus.field: FeePaymentStatus.pendingPayment,
       'created_at': FieldValue.serverTimestamp(),
+      'approved_at': FieldValue.serverTimestamp(),
     };
   }
 

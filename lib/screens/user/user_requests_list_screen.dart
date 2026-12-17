@@ -281,9 +281,14 @@ class _UserRequestsListScreenState
         case 'pending':
           return Colors.orange;
         case 'processing':
-          return Colors.blue;
+          return status.toLowerCase() == 'pending_payment'
+              ? Colors.amber.shade800
+              : Colors.blue;
         case 'completed':
-          return status.toLowerCase() == 'rejected'
+          final closed = status.toLowerCase();
+          return closed == 'rejected' ||
+                  closed == 'cancelled' ||
+                  closed == 'canceled'
               ? Colors.red
               : Colors.green;
         default:
@@ -440,24 +445,7 @@ class _UserRequestsListScreenState
     );
   }
 
-  String? _statusHintMessage(Map<String, dynamic> r, String status) {
-    final s = status.trim().toLowerCase();
-    if (s == 'pending') {
-      return 'Your request is being checked against the parish register. You will be notified when it is verified and when it is approved.';
-    }
-    if (s != 'verified' &&
-        s != 'approved' && s != 'rejected' && s != 'ready' && s != 'completed') {
-      return null;
-    }
-    final typeLabel = RequestsRepository.certificateTypeLabel(
-      (r['request_type'] ?? 'certificate').toString(),
-    );
-    final name = (r['requester_name'] ?? '').toString();
-    return RequestsRepository.notificationForStatus(
-      status: s,
-      typeLabel: typeLabel,
-      requesterName: name,
-    ).body;
-  }
+  String? _statusHintMessage(Map<String, dynamic> r, String status) =>
+      RequestsRepository.parishionerGuidance(r);
 }
 

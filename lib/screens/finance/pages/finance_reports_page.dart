@@ -9,6 +9,7 @@ import '../../../widgets/page_header.dart';
 import '../../../services/report_pdf_service.dart';
 import '../../../services/donations_repository.dart';
 import '../../../utils/firestore_date.dart';
+import '../../../utils/request_workflow.dart';
 
 class FinanceReportsPage extends ConsumerStatefulWidget {
   const FinanceReportsPage({super.key});
@@ -52,7 +53,7 @@ class _FinanceReportsPageState extends ConsumerState<FinanceReportsPage> {
       final end = DateTime(_to.year, _to.month, _to.day, 23, 59, 59);
       final inRange = all.where((d) {
         final dt = parseFirestoreDate(d['created_at']);
-        return dt != null && !dt.isBefore(_from) && !dt.isAfter(end) && d['amount_pending'] != true;
+        return dt != null && !dt.isBefore(_from) && !dt.isAfter(end) && d['amount_pending'] != true && !FeePaymentStatus.isAwaitingPayment(d);
       }).toList();
       final Uint8List bytes = _template == 'donor_statements'
           ? await ReportPdfService.donorStatements(donations: inRange, from: _from, to: end, generatedBy: ReportPdfService.currentUserLabel())
