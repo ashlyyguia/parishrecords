@@ -196,6 +196,13 @@ class CertificateFeeRepository {
     };
   }
 
+  /// The person named on the certificate a fee entry is for, or "—" when
+  /// the entry has none (older or hand-entered fees).
+  static String certificateForLabel(Map<String, dynamic> fee) {
+    final name = fee['certificate_for_name']?.toString().trim() ?? '';
+    return name.isNotEmpty ? name : '—';
+  }
+
   /// Get display name for certificate type
   static String getDisplayName(String type) {
     final names = {

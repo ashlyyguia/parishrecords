@@ -176,6 +176,8 @@ class DonationsRepository {
 
     String? certificateType,
 
+    String? certificateForName,
+
     String? donorName,
 
     bool anonymous = false,
@@ -199,6 +201,9 @@ class DonationsRepository {
 
       if (certificateType != null && certificateType.isNotEmpty)
         'certificate_type': certificateType,
+
+      if (certificateForName != null && certificateForName.trim().isNotEmpty)
+        'certificate_for_name': certificateForName.trim(),
 
       'donor_name': donorName,
 
@@ -557,6 +562,7 @@ class DonationsRepository {
     String? method,
     String? campaign,
     String? certificateType,
+    String? certificateForName,
     String? donorName,
     bool? anonymous,
   }) async {
@@ -569,6 +575,10 @@ class DonationsRepository {
     if (campaign != null) data['campaign'] = campaign;
     if (certificateType != null) data['certificate_type'] = certificateType;
     if (donorName != null) data['donor_name'] = donorName;
+    if (certificateForName != null) {
+      final v = certificateForName.trim();
+      data['certificate_for_name'] = v.isEmpty ? FieldValue.delete() : v;
+    }
     if (anonymous != null) data['anonymous'] = anonymous;
 
     if (data.length == 1) return; // Only updated_at, nothing to update

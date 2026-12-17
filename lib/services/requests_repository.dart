@@ -709,12 +709,14 @@ class RequestsRepository {
     final payer = submitted.isNotEmpty
         ? submitted
         : (request['requester_name'] ?? '').toString().trim();
+    final certificateFor = personOnCertificate(request);
     return {
       'amount': amount,
       'method': 'cash',
       'campaign': 'certificate',
       'certificate_type': key,
       'donor_name': payer.isNotEmpty ? payer : null,
+      'certificate_for_name': certificateFor.isNotEmpty ? certificateFor : null,
       'anonymous': false,
       'donor_id': recordedByUid,
       'reconciled': false,

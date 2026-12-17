@@ -46,12 +46,20 @@ class _AdminCertificateFeesPageState
       final bytes = await ReportPdfService.tableReport(
         title: 'Certificate Payments Report',
         period: ReportPdfService.periodLabel(_from, _to),
-        headers: const ['Date', 'Payer', 'Certificate', 'Method', 'Amount'],
+        headers: const [
+          'Date',
+          'Payer',
+          'Certificate For',
+          'Certificate',
+          'Method',
+          'Amount',
+        ],
         rows: [
           for (final r in rows)
             [
               ReportPdfService.shortDate(r['created_at']),
               ReportPdfService.donorName(r),
+              CertificateFeeRepository.certificateForLabel(r),
               _CertificateFeesDataTable.certificateLabel(r),
               formatPaymentMethod((r['method'] ?? 'cash').toString()),
               ReportPdfService.peso((r['amount'] as num?) ?? 0),
@@ -59,10 +67,10 @@ class _AdminCertificateFeesPageState
         ],
         widths: const {
           0: pw.FixedColumnWidth(72),
-          3: pw.FixedColumnWidth(58),
-          4: pw.FixedColumnWidth(78),
+          4: pw.FixedColumnWidth(58),
+          5: pw.FixedColumnWidth(78),
         },
-        right: const {4},
+        right: const {5},
         tiles: [
           [
             'Total collected',
@@ -154,6 +162,7 @@ class _AdminCertificateFeesPageState
           campaign: 'certificate',
           certificateType: result['certificateType']?.toString(),
           donorName: result['payerName']?.toString(),
+          certificateForName: result['certificateForName']?.toString(),
           anonymous: result['anonymous'] == true,
           createdAt: result['date'] as DateTime?,
         );
@@ -226,6 +235,9 @@ class _AdminCertificateFeesPageState
     final donorController = TextEditingController(
       text: record['donor_name']?.toString() ?? '',
     );
+    final certForController = TextEditingController(
+      text: record['certificate_for_name']?.toString() ?? '',
+    );
     final methods = ['cash', 'gcash', 'bank_transfer', 'check', 'card'];
     String selectedMethod = record['method']?.toString() ?? 'cash';
     const selectedCampaign = 'certificate';
@@ -293,6 +305,16 @@ class _AdminCertificateFeesPageState
                       ),
                     ),
                     const SizedBox(height: 12),
+                    TextField(
+                      controller: certForController,
+                      decoration: const InputDecoration(
+                        labelText: 'Certificate For',
+                        hintText: 'Person named on the certificate',
+                        prefixIcon: Icon(Icons.badge_outlined),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     CheckboxListTile(
                       value: anonymous,
                       onChanged: (v) =>
@@ -354,6 +376,7 @@ class _AdminCertificateFeesPageState
                         donorName: donorController.text.trim().isNotEmpty
                             ? donorController.text.trim()
                             : null,
+                        certificateForName: certForController.text,
                         anonymous: anonymous,
                       );
                       if (!mounted) return;
@@ -985,7 +1008,8 @@ class _CertificateFeesDataTable extends StatelessWidget {
                   horizontalMargin: 20,
                   columns: const [
                     DataColumn(label: Text('Date')),
-                    DataColumn(label: Text('Name')),
+                    DataColumn(label: Text('Payer')),
+                    DataColumn(label: Text('Certificate For')),
                     DataColumn(label: Text('Certificate')),
                     DataColumn(label: Text('Payment'), numeric: true),
                     DataColumn(label: Text('Actions')),
@@ -1016,6 +1040,15 @@ class _CertificateFeesDataTable extends StatelessWidget {
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
+                            ),
+                          ),
+                        ),
+                        DataCell(
+                          SizedBox(
+                            width: 160,
+                            child: Text(
+                              CertificateFeeRepository.certificateForLabel(d),
+                              style: theme.textTheme.bodyMedium,
                             ),
                           ),
                         ),
@@ -1092,6 +1125,7 @@ class RecordCertificateFeeForm extends StatefulWidget {
 class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
   final _formKey = GlobalKey<FormState>();
   final _payerCtrl = TextEditingController();
+  final _certForCtrl = TextEditingController();
   // Fee per certificate type, set by the admin (settings/certificate_fees).
   // null while loading.
   Map<String, double>? _fees;
@@ -1113,6 +1147,7 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
   @override
   void dispose() {
     _payerCtrl.dispose();
+    _certForCtrl.dispose();
     super.dispose();
   }
 
@@ -1138,8 +1173,10 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
     final fee = _selectedFee;
     if (fee == null || !_formKey.currentState!.validate()) return;
     final name = _payerCtrl.text.trim();
+    final certFor = _certForCtrl.text.trim();
     Navigator.pop(context, {
       'payerName': name.isEmpty ? null : name,
+      'certificateForName': certFor.isEmpty ? null : certFor,
       'amount': fee,
       'method': _method,
       'certificateType': _certificateType,
@@ -1200,6 +1237,16 @@ class _RecordCertificateFeeFormState extends State<RecordCertificateFeeForm> {
             decoration: const InputDecoration(
               labelText: 'Payer name',
               prefixIcon: Icon(Icons.person_outline_rounded),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: _certForCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Certificate For',
+              hintText: 'Person named on the certificate',
+              prefixIcon: Icon(Icons.badge_outlined),
               border: OutlineInputBorder(),
             ),
           ),

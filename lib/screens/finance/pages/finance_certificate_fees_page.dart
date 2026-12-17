@@ -99,18 +99,19 @@ class _FinanceCertificateFeesPageState
           if (_filterType != 'All')
             'Certificate: ${CertificateFeeRepository.getDisplayName(_filterType)}',
         ].join(' · '),
-        headers: const ['Date', 'Payer', 'Certificate', 'Method', 'Amount'],
+        headers: const ['Date', 'Payer', 'Certificate For', 'Certificate', 'Method', 'Amount'],
         rows: [
           for (final r in filtered)
             [
               ReportPdfService.shortDate(r['created_at']),
               ReportPdfService.donorName(r),
+              CertificateFeeRepository.certificateForLabel(r),
               (r['certificate_type'] ?? '—').toString(),
               formatPaymentMethod((r['method'] ?? 'cash').toString()),
               r['amount_pending'] == true ? 'Pending' : ReportPdfService.peso((r['amount'] as num?) ?? 0),
             ],
         ],
-        right: const {4},
+        right: const {5},
         tiles: [
           ['Total collected', ReportPdfService.peso(grandTotal), '${filtered.length} records'],
         ],
@@ -169,6 +170,7 @@ class _FinanceCertificateFeesPageState
         campaign: 'certificate',
         certificateType: result['certificateType']?.toString(),
         donorName: result['payerName']?.toString(),
+        certificateForName: result['certificateForName']?.toString(),
         anonymous: result['anonymous'] == true,
         createdAt: result['date'] as DateTime?,
       );
@@ -193,6 +195,9 @@ class _FinanceCertificateFeesPageState
     );
     final payerCtrl =
         TextEditingController(text: record['donor_name']?.toString() ?? '');
+    final certForCtrl = TextEditingController(
+      text: record['certificate_for_name']?.toString() ?? '',
+    );
     // Certificate fees are paid in cash at the parish office for now.
     const methods = ['cash'];
     var method = (record['method'] ?? 'cash').toString();
@@ -247,6 +252,16 @@ class _FinanceCertificateFeesPageState
                   decoration: const InputDecoration(
                     labelText: 'Payer Name',
                     prefixIcon: Icon(Icons.person),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: certForCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Certificate For',
+                    hintText: 'Person named on the certificate',
+                    prefixIcon: Icon(Icons.badge_outlined),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -311,6 +326,7 @@ class _FinanceCertificateFeesPageState
         campaign: 'certificate',
         certificateType: type,
         donorName: payerCtrl.text.trim().isNotEmpty ? payerCtrl.text.trim() : null,
+        certificateForName: certForCtrl.text,
         anonymous: anonymous,
       );
       if (!mounted) return;
@@ -503,6 +519,7 @@ class _FinanceCertificateFeesPageState
                         columns: const [
                           DataColumn(label: Text('Date')),
                           DataColumn(label: Text('Payer')),
+                          DataColumn(label: Text('Certificate For')),
                           DataColumn(label: Text('Certificate')),
                           DataColumn(label: Text('Method')),
                           DataColumn(
@@ -549,6 +566,7 @@ class _FinanceCertificateFeesPageState
                                   ),
                                 ),
                               ),
+                              DataCell(Text(CertificateFeeRepository.certificateForLabel(r))),
                               DataCell(
                                 Text(
                                   CertificateFeeRepository.getDisplayName(

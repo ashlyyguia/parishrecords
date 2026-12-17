@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parishrecord/services/certificate_fee_repository.dart';
 import 'package:parishrecord/services/requests_repository.dart';
 
 void main() {
@@ -42,6 +43,7 @@ void main() {
       expect(entry['certificate_type'], 'Baptism');
       expect(entry['method'], 'cash');
       expect(entry['donor_name'], 'Juan Dela Cruz');
+      expect(entry['certificate_for_name'], 'Maria Dela Cruz');
       expect(entry['donor_id'], 'staff1');
       expect(entry['request_id'], 'req1');
       expect(entry['source'], 'certificate_request');
@@ -58,7 +60,18 @@ void main() {
         recordedByUid: 'staff1',
       );
       expect(entry!['donor_name'], 'Ana & Ben');
+      expect(entry['certificate_for_name'], 'Ana & Ben');
       expect(entry['amount'], 1000.0);
+    });
+
+    test('certificate_for_name is null when the request names nobody', () {
+      final entry = RequestsRepository.certificateFeeEntry(
+        requestId: 'req3',
+        request: {'request_type': 'baptism', 'submitted_by_name': 'Juan'},
+        fees: fees,
+        recordedByUid: 'staff1',
+      );
+      expect(entry!['certificate_for_name'], isNull);
     });
 
     test('no entry when the type has no fee or the fee is zero', () {
@@ -79,6 +92,27 @@ void main() {
           recordedByUid: 's',
         ),
         isNull,
+      );
+    });
+  });
+
+  group('certificateForLabel', () {
+    test('shows the stored name, trimmed', () {
+      expect(
+        CertificateFeeRepository.certificateForLabel(
+          {'certificate_for_name': '  Maria Dela Cruz '},
+        ),
+        'Maria Dela Cruz',
+      );
+    });
+
+    test('shows a dash when the entry has no name', () {
+      expect(CertificateFeeRepository.certificateForLabel({}), '—');
+      expect(
+        CertificateFeeRepository.certificateForLabel(
+          {'certificate_for_name': '  '},
+        ),
+        '—',
       );
     });
   });
