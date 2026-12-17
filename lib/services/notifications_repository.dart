@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/notification.dart';
+import '../utils/date_bounds.dart';
 
 /// How many of the newest notifications every inbox reads. The bell badge
 /// and the notification pages must use the same number, otherwise their
@@ -417,9 +418,17 @@ class NotificationsRepository {
     );
   }
 
+  /// Inbox for the signed-in user, newest first.
+  ///
+  /// [from] / [to] limit it to notifications created on those days (both
+  /// inclusive, local time, either may be null). The range is applied in the
+  /// Firestore query, so older notifications past the newest [limit] can
+  /// still be found.
   Future<List<LocalNotification>> list({
     int limit = inboxFetchLimit,
     String? roleHint,
+    DateTime? from,
+    DateTime? to,
   }) async {
     final uid = _requireUid();
     // Resolve the role once: for parishioners this costs a users/{uid} read
@@ -432,8 +441,22 @@ class NotificationsRepository {
         ? await _assignedBarangays(uid)
         : const <String>{};
 
-    final snap = await _db
-        .collection('notifications')
+    Query<Map<String, dynamic>> query = _db.collection('notifications');
+    final bounds = requestDateBounds(from, to);
+    if (bounds.start != null) {
+      query = query.where(
+        'created_at',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(bounds.start!),
+      );
+    }
+    if (bounds.endExclusive != null) {
+      query = query.where(
+        'created_at',
+        isLessThan: Timestamp.fromDate(bounds.endExclusive!),
+      );
+    }
+
+    final snap = await query
         .orderBy('created_at', descending: true)
         .limit(limit)
         .get()
@@ -494,8 +517,10 @@ class NotificationsRepository {
   Future<List<LocalNotification>> listStrict({
     int limit = inboxFetchLimit,
     String? roleHint,
+    DateTime? from,
+    DateTime? to,
   }) async {
-    return list(limit: limit, roleHint: roleHint);
+    return list(limit: limit, roleHint: roleHint, from: from, to: to);
   }
 
   Future<void> setRead(String id, bool read) async {

@@ -26,6 +26,63 @@ final notificationsProvider = FutureProvider<List<LocalNotification>>((
   return repo.listStrict(roleHint: auth.user!.role);
 });
 
+/// From/To dates chosen on the notifications page. Either may be null.
+class NotificationDateRange {
+  const NotificationDateRange({this.from, this.to});
+
+  final DateTime? from;
+  final DateTime? to;
+
+  bool get isActive => from != null || to != null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NotificationDateRange && other.from == from && other.to == to;
+
+  @override
+  int get hashCode => Object.hash(from, to);
+}
+
+class NotificationDateRangeNotifier extends Notifier<NotificationDateRange> {
+  @override
+  NotificationDateRange build() => const NotificationDateRange();
+
+  void setFrom(DateTime? from) =>
+      state = NotificationDateRange(from: from, to: state.to);
+
+  void setTo(DateTime? to) =>
+      state = NotificationDateRange(from: state.from, to: to);
+
+  void clear() => state = const NotificationDateRange();
+}
+
+/// Date filter for the notifications page. Auto-disposed, so it resets when
+/// the user leaves the page.
+final notificationsDateRangeProvider = NotifierProvider.autoDispose<
+  NotificationDateRangeNotifier,
+  NotificationDateRange
+>(NotificationDateRangeNotifier.new);
+
+/// The notifications page list. With no date filter this is the same cached,
+/// auto-refreshed list as [notificationsProvider]; with a filter it queries
+/// Firestore for that range, so notifications older than the newest
+/// [inboxFetchLimit] can still be found. The bell badge never uses this.
+final filteredNotificationsProvider =
+    FutureProvider.autoDispose<List<LocalNotification>>((ref) async {
+      final range = ref.watch(notificationsDateRangeProvider);
+      if (!range.isActive) {
+        return ref.watch(notificationsProvider.future);
+      }
+      final role = ref.watch(currentUserRoleProvider);
+      if (role == null) return [];
+      final repo = ref.watch(notificationsRepositoryProvider);
+      return repo.listStrict(
+        roleHint: role,
+        from: range.from,
+        to: range.to,
+      );
+    });
+
 /// Derived provider that exposes the unread notifications count
 /// based on the latest data from [notificationsProvider].
 final unreadNotificationsCountProvider = FutureProvider<int>((ref) async {

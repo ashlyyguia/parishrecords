@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/notification_provider.dart';
 import '../../../services/notifications_repository.dart';
 import '../../../widgets/app_search_bar.dart';
+import '../../../widgets/record_date_range_filters.dart';
 import '../../../utils/when_label.dart';
 import '../admin_design_system.dart';
 
@@ -22,6 +23,10 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
   final _bodyCtrl = TextEditingController();
   final Set<String> _selected = {};
   String _tab = 'unread';
+  // Date filter; applied in the Firestore query, so older notifications past
+  // the newest inboxFetchLimit can still be found.
+  DateTime? _from;
+  DateTime? _to;
   // Last loaded list, used for the counts on the tab chips.
   List<Map<String, dynamic>> _lastItems = const [];
 
@@ -47,7 +52,8 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
       _itemsFuture = future;
     });
     future.then((items) {
-      if (!mounted) return;
+      // Ignore a load that a newer one (e.g. a date change) replaced.
+      if (!mounted || !identical(_itemsFuture, future)) return;
       setState(() => _lastItems = items);
       // Keep the top-bar bell badge in step with this page.
       ProviderScope.containerOf(
@@ -76,7 +82,7 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
 
   Future<List<Map<String, dynamic>>> _loadItems() async {
     // Same fetch as the bell badge, so the Unread count matches it.
-    final list = await _repo.listStrict();
+    final list = await _repo.listStrict(from: _from, to: _to);
     return list
         .map(
           (n) => {
@@ -89,6 +95,14 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
           },
         )
         .toList();
+  }
+
+  void _setDates({required DateTime? from, required DateTime? to}) {
+    _from = from;
+    _to = to;
+    // Selected rows may fall outside the new range.
+    _selected.clear();
+    _reload();
   }
 
   Future<void> _setRead(String id, bool read) async {
@@ -377,6 +391,13 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                         _buildTab('Archived', 'archived', Icons.archive),
                       ],
                     );
+                    final dates = RecordDateRangeFilters(
+                      from: _from,
+                      to: _to,
+                      onFromChanged: (d) => _setDates(from: d, to: _to),
+                      onToChanged: (d) => _setDates(from: _from, to: d),
+                      onClear: () => _setDates(from: null, to: null),
+                    );
                     final newButton = FilledButton.icon(
                       onPressed: _creating ? null : _showCreateDialog,
                       icon: const Icon(Icons.add),
@@ -397,6 +418,8 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                         children: [
                           search,
                           const SizedBox(height: 12),
+                          dates,
+                          const SizedBox(height: 12),
                           tabs,
                           const SizedBox(height: 12),
                           Align(
@@ -406,13 +429,20 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                         ],
                       );
                     }
-                    return Row(
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(width: 340, child: search),
-                        const SizedBox(width: 12),
-                        Expanded(child: tabs),
-                        const SizedBox(width: 12),
-                        newButton,
+                        Row(
+                          children: [
+                            SizedBox(width: 340, child: search),
+                            const SizedBox(width: 12),
+                            Expanded(child: tabs),
+                            const SizedBox(width: 12),
+                            newButton,
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        dates,
                       ],
                     );
                   },
@@ -539,7 +569,9 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                               ),
                               const SizedBox(height: 16),
                               Text(
-                                _tab == 'unread'
+                                (_from != null || _to != null)
+                                    ? 'No notifications in this date range'
+                                    : _tab == 'unread'
                                     ? "You're all caught up"
                                     : _tab == 'read'
                                     ? 'No read notifications'

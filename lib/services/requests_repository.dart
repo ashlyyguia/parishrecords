@@ -4,21 +4,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:rxdart/rxdart.dart';
 
+import '../utils/date_bounds.dart';
 import '../utils/verification.dart';
 import 'certificate_fee_repository.dart';
 import 'notifications_repository.dart';
 
-/// Firestore range for a From/To date filter: 00:00 on [from] (inclusive) to
-/// 00:00 the day after [to] (exclusive), local time.
-({DateTime? start, DateTime? endExclusive}) requestDateBounds(
-  DateTime? from,
-  DateTime? to,
-) {
-  return (
-    start: from == null ? null : DateTime(from.year, from.month, from.day),
-    endExclusive: to == null ? null : DateTime(to.year, to.month, to.day + 1),
-  );
-}
+export '../utils/date_bounds.dart' show requestDateBounds;
 
 /// One page of admin/staff requests from [RequestsRepository.listPage].
 class RequestsPage {

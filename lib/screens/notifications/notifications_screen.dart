@@ -4,9 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/notification_routes.dart';
 import '../../models/notification.dart';
-import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../utils/when_label.dart';
+import '../../widgets/record_date_range_filters.dart';
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
@@ -15,22 +15,24 @@ class NotificationsScreen extends ConsumerWidget {
     final repo = ref.read(notificationsRepositoryProvider);
     await repo.setRead(id, !currentRead);
     _invalidateNotifications(ref);
-    await ref.read(notificationsProvider.future);
+    await ref.read(filteredNotificationsProvider.future);
   }
 
   Future<void> _refresh(WidgetRef ref) async {
-    ref.invalidate(notificationsProvider);
-    ref.invalidate(unreadNotificationsCountStreamProvider);
-    await ref.read(notificationsProvider.future);
+    _invalidateNotifications(ref);
+    await ref.read(filteredNotificationsProvider.future);
   }
 
   void _invalidateNotifications(WidgetRef ref) {
     ref.invalidate(notificationsProvider);
+    ref.invalidate(filteredNotificationsProvider);
     ref.invalidate(unreadNotificationsCountStreamProvider);
   }
 
+  /// Marks every unread notification on screen as read. With a date filter
+  /// on, that is only the ones inside the range.
   Future<void> _markAllRead(WidgetRef ref) async {
-    final current = await ref.read(notificationsProvider.future);
+    final current = await ref.read(filteredNotificationsProvider.future);
     if (current.isEmpty) return;
     final repo = ref.read(notificationsRepositoryProvider);
     final ids = current
@@ -41,7 +43,7 @@ class NotificationsScreen extends ConsumerWidget {
       await repo.bulkSetRead(ids, true);
     }
     _invalidateNotifications(ref);
-    await ref.read(notificationsProvider.future);
+    await ref.read(filteredNotificationsProvider.future);
   }
 
   Future<void> _deleteNotification(
@@ -100,7 +102,7 @@ class NotificationsScreen extends ConsumerWidget {
     if (!n.read) {
       await _toggleRead(ref, n.id, false);
     }
-    final role = ref.read(authProvider).user?.role;
+    final role = ref.read(currentUserRoleProvider);
     final route = resolveNotificationTapRoute(notification: n, userRole: role);
     if (route != null && context.mounted) {
       context.go(route);
@@ -233,7 +235,20 @@ class NotificationsScreen extends ConsumerWidget {
     List<LocalNotification> items,
     String? userRole, {
     required bool unreadTab,
+    required bool filtered,
   }) {
+    if (items.isEmpty && filtered) {
+      return _NotificationsEmptyState(
+        onRefresh: () => _refresh(ref),
+        title: 'No notifications in this date range',
+        message: unreadTab
+            ? 'No unread notifications were sent between these dates.'
+            : 'No read notifications were sent between these dates.',
+        icon: Icons.event_busy_outlined,
+        onClearFilter: () =>
+            ref.read(notificationsDateRangeProvider.notifier).clear(),
+      );
+    }
     if (items.isEmpty) {
       return _NotificationsEmptyState(
         onRefresh: () => _refresh(ref),
@@ -261,8 +276,9 @@ class NotificationsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final userRole = ref.watch(authProvider).user?.role;
-    final notificationsAsync = ref.watch(notificationsProvider);
+    final userRole = ref.watch(currentUserRoleProvider);
+    final range = ref.watch(notificationsDateRangeProvider);
+    final notificationsAsync = ref.watch(filteredNotificationsProvider);
     final visible = notificationsAsync.maybeWhen(
       data: (rows) => rows.where((n) => !n.archived).toList(),
       orElse: () => const <LocalNotification>[],
@@ -311,7 +327,9 @@ class NotificationsScreen extends ConsumerWidget {
             if (unread.isNotEmpty)
               TextButton.icon(
                 icon: const Icon(Icons.done_all_rounded),
-                label: const Text('Mark all read'),
+                label: Text(
+                  range.isActive ? 'Mark shown as read' : 'Mark all read',
+                ),
                 onPressed: () => _markAllRead(ref),
               ),
             const SizedBox(width: 8),
@@ -323,19 +341,42 @@ class NotificationsScreen extends ConsumerWidget {
             ],
           ),
         ),
-        body: notificationsAsync.when(
-          // Keep showing the last list while the 10s auto-refresh runs.
-          skipLoadingOnRefresh: true,
-          skipLoadingOnReload: true,
-          loading: () => _buildSkeletonNotifications(colorScheme),
-          error: (e, _) =>
-              _NotificationsErrorState(onRetry: () => _refresh(ref), error: e),
-          data: (_) => TabBarView(
-            children: [
-              _tabList(context, ref, unread, userRole, unreadTab: true),
-              _tabList(context, ref, read, userRole, unreadTab: false),
-            ],
-          ),
+        body: Column(
+          children: [
+            _DateFilterBar(range: range),
+            Expanded(
+              child: notificationsAsync.when(
+                // Keep showing the last list while the 10s auto-refresh runs.
+                skipLoadingOnRefresh: true,
+                skipLoadingOnReload: true,
+                loading: () => _buildSkeletonNotifications(colorScheme),
+                error: (e, _) => _NotificationsErrorState(
+                  onRetry: () => _refresh(ref),
+                  error: e,
+                ),
+                data: (_) => TabBarView(
+                  children: [
+                    _tabList(
+                      context,
+                      ref,
+                      unread,
+                      userRole,
+                      unreadTab: true,
+                      filtered: range.isActive,
+                    ),
+                    _tabList(
+                      context,
+                      ref,
+                      read,
+                      userRole,
+                      unreadTab: false,
+                      filtered: range.isActive,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -423,6 +464,31 @@ Widget _buildSkeletonNotifications(ColorScheme colorScheme) {
   );
 }
 
+/// From / To date filter above the Unread / Read tabs.
+class _DateFilterBar extends ConsumerWidget {
+  const _DateFilterBar({required this.range});
+
+  final NotificationDateRange range;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(notificationsDateRangeProvider.notifier);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: RecordDateRangeFilters(
+          from: range.from,
+          to: range.to,
+          onFromChanged: notifier.setFrom,
+          onToChanged: notifier.setTo,
+          onClear: notifier.clear,
+        ),
+      ),
+    );
+  }
+}
+
 class _NotificationsEmptyState extends StatelessWidget {
   const _NotificationsEmptyState({
     this.onRefresh,
@@ -430,12 +496,17 @@ class _NotificationsEmptyState extends StatelessWidget {
     this.message =
         'New alerts for requests and parish activity will appear here.',
     this.icon = Icons.notifications_none_rounded,
+    this.onClearFilter,
   });
 
   final Future<void> Function()? onRefresh;
   final String title;
   final String message;
   final IconData icon;
+
+  /// Shown as a "Clear dates" button when the list is empty because of the
+  /// date filter.
+  final VoidCallback? onClearFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -476,7 +547,14 @@ class _NotificationsEmptyState extends StatelessWidget {
                     ),
                     textAlign: TextAlign.center,
                   ),
-                  if (onRefresh != null) ...[
+                  if (onClearFilter != null) ...[
+                    const SizedBox(height: 16),
+                    FilledButton.tonalIcon(
+                      onPressed: onClearFilter,
+                      icon: const Icon(Icons.clear),
+                      label: const Text('Clear dates'),
+                    ),
+                  ] else if (onRefresh != null) ...[
                     const SizedBox(height: 16),
                     OutlinedButton.icon(
                       onPressed: onRefresh,
