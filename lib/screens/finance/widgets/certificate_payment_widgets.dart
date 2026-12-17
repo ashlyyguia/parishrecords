@@ -55,7 +55,8 @@ Future<bool> confirmCertificatePayment(
   final amount = (fee['amount'] as num?)?.toDouble() ?? 0;
   final payer = (fee['donor_name'] ?? '').toString().trim();
   final certFor = (fee['certificate_for_name'] ?? '').toString().trim();
-  const methods = ['cash', 'gcash', 'bank_transfer', 'check', 'card'];
+  // Counter payments are cash only for now.
+  const methods = ['cash'];
   var method = (fee['method'] ?? 'cash').toString();
   if (!methods.contains(method)) method = 'cash';
 

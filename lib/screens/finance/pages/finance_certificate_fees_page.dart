@@ -254,13 +254,21 @@ class _FinanceCertificateFeesPageState
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  key: const ValueKey('edit-fee-amount'),
                   controller: amountCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
+                  readOnly: true,
+                  enableInteractiveSelection: false,
+                  decoration: InputDecoration(
                     labelText: 'Amount (₱)',
-                    prefixIcon: Icon(Icons.payments),
-                    border: OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.payments),
+                    suffixIcon: const Icon(Icons.lock_outline, size: 18),
+                    helperText: 'Set by the certificate fee; cannot be edited here',
+                    filled: true,
+                    fillColor: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest
+                        .withValues(alpha: 0.5),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
